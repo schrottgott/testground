@@ -1,1 +1,2236 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="theme-color" content="#f6eee7" id="metaThemeColor">
+  <title>Wellen-Tracker</title>
+  <!--
+    ============================================================
+    Wellen-Tracker · Version 11
+    Datum: 25.11.2026
+    Entwickelt von: Lumo (Proton) im Auftrag von SchrottGott
+    Neu in v11 (aufbauend auf v10 mit Dark Mode):
+    - Sicherung: Export + Import aller Daten als JSON-Datei
+    - Zeitstrahl im Modus "Seit Start" umdrehbar (später links, Anfang rechts)
+    - Wellendaten-Liste mit Datum, Dauer, Pause danach und Abstand
+    - Messungshistorie mit Datum, Wellenzahl und Gesamtdauer
+    - Mehrere benutzerdefinierte Timer mit Stichwort
+    ============================================================
+  -->
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6eee7; --card: #fffaf6; --ink: #342a27; --muted: #796b65;
+      --wave: #bd6553; --pause: #d9b989; --line: #eaded5; --button: #9d7650;
+      --water: #7d9bb8; --note: #a3814f; --surface: #fffdfb; --soft: #f7eee7;
+      --btn-bg: white; --water-bg: #eef3f8; --water-border: #cfdcec;
+      --water-ink: #46647f; --water-row: #f4f8fc; --note-bg: #fdf9f1;
+      --note-border: #e8dcc4; --danger-border: #e7c9c1; --danger-bg: #fff5f2;
+      --danger-ink: #8b3e31; --backdrop: #342a2788; --track: #f0e7e0;
+      --shadow-card: #4a30200a; --timer-bg: #eef0e6; --timer-border: #d5dcc4;
+      --timer-ink: #55663a;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #1c1714; --card: #29221e; --ink: #f0e7df; --muted: #a3938a;
+      --wave: #c97a67; --pause: #c9a877; --line: #3d342e; --button: #b08863;
+      --water: #7d9bb8; --note: #b9955e; --surface: #211b17; --soft: #241d19;
+      --btn-bg: #332b26; --water-bg: #24303c; --water-border: #3c4d5e;
+      --water-ink: #a9c3da; --water-row: #26313d; --note-bg: #31281e;
+      --note-border: #55462c; --danger-border: #5d423b; --danger-bg: #3a2723;
+      --danger-ink: #e8a596; --backdrop: #000000aa; --track: #352c25;
+      --shadow-card: #00000033; --timer-bg: #2a2f20; --timer-border: #4a5236;
+      --timer-ink: #b9c99a;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0; min-height: 100vh;
+      background: var(--bg); color: var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    body, .card, button, select, textarea, dialog, .wave-row, .history-row,
+    .graph-wrap, .stat, .avg, .small-button, .help-head, .help-close,
+    .dialog-close, .viewing-banner, .timer-row {
+      transition: background-color .45s ease, border-color .45s ease,
+                  color .45s ease, box-shadow .45s ease;
+    }
+
+    #fatalError {
+      display: none; margin: 0; padding: 12px 16px;
+      background: #ffe1db; color: #8b1f0e; font-size: .85rem;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+      border-bottom: 2px solid #d95f49;
+    }
+
+    main { width: min(100%, 560px); margin: 0 auto; padding: 26px 18px 38px; }
+
+    header { margin-bottom: 22px; text-align: center; position: relative; }
+    h1 { margin: 0 0 5px; font-size: 1.65rem; }
+    header p, .muted { color: var(--muted); }
+    header p { margin: 0; }
+
+    .theme-quick {
+      position: absolute; top: -2px; right: 0;
+      min-width: 46px; min-height: 46px; padding: 0 10px;
+      border: 1px solid var(--line); border-radius: 13px;
+      background: var(--btn-bg); color: var(--ink);
+      font-size: 1.15rem; line-height: 1;
+    }
+
+    .card {
+      padding: 20px; border: 1px solid var(--line); border-radius: 21px;
+      background: var(--card); box-shadow: 0 8px 24px var(--shadow-card);
+    }
+
+    .current { text-align: center; }
+    .session-date { margin: 0 0 12px; color: var(--muted); font-size: .84rem; }
+    .phase { margin: 0 0 5px; color: var(--muted); }
+
+    .timer {
+      margin: 0 0 16px; font-size: clamp(3.2rem, 16vw, 5rem);
+      font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.05em;
+    }
+
+    button, select, textarea, input { font: inherit; }
+    button { cursor: pointer; touch-action: manipulation; }
+    button:disabled { cursor: not-allowed; opacity: .55; }
+
+    button:focus-visible, select:focus-visible, textarea:focus-visible,
+    input:focus-visible {
+      outline: 3px solid var(--ink); outline-offset: 3px;
+    }
+
+    .main-button {
+      width: 100%; min-height: 62px; border: 0; border-radius: 17px;
+      background: var(--wave); color: white;
+      font-size: 1.12rem; font-weight: 700;
+    }
+
+    .main-button.pause-mode { background: var(--button); }
+    .hint { min-height: 1.35em; margin: 12px 0 0; color: var(--muted); font-size: .86rem; }
+
+    .stats {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px; margin-top: 17px;
+    }
+
+    .stat { min-width: 0; padding: 12px 6px; border-radius: 13px; background: var(--soft); }
+    .stat span { display: block; color: var(--muted); font-size: .75rem; }
+    .stat strong {
+      display: block; margin-top: 4px; font-size: 1rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .water-status {
+      margin: 13px 0 0; padding: 9px 12px; border-radius: 12px;
+      background: var(--water-bg); color: var(--water-ink);
+      font-size: .86rem; font-weight: 650;
+    }
+
+    h2 { margin: 24px 0 11px; font-size: 1.15rem; }
+
+    .graph-head {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 10px; margin: 24px 0 11px;
+    }
+
+    .graph-head h2 { margin: 0; }
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: .84rem; }
+    .dot { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 50%; }
+    .dash { display: inline-block; width: 3px; height: 12px; margin-right: 5px; border-radius: 2px; }
+
+    .graph-controls {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 10px; margin: 0 0 8px;
+    }
+
+    .zoom-buttons { display: flex; gap: 7px; }
+    .small-button {
+      min-width: 42px; min-height: 40px; padding: 5px 11px;
+      border: 1px solid var(--line); border-radius: 11px;
+      background: var(--btn-bg); color: var(--ink);
+    }
+
+    .small-button.active { background: var(--button); border-color: var(--button); color: white; }
+
+    .overlay-controls {
+      display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 8px;
+      color: var(--muted); font-size: .84rem;
+    }
+
+    .check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .check input { width: 17px; height: 17px; accent-color: var(--button); }
+
+    .graph-wrap {
+      width: 100%; overflow: hidden; border: 1px solid var(--line);
+      border-radius: 14px; background: var(--surface); touch-action: none;
+    }
+
+    canvas { display: block; width: 100%; height: 190px; }
+    .graph-hint { margin: 9px 0 0; color: var(--muted); font-size: .79rem; }
+
+    .average-controls {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 13px; color: var(--muted); font-size: .88rem;
+    }
+
+    select, input[type="number"], input[type="text"] {
+      min-height: 42px; padding: 7px 10px;
+      border: 1px solid var(--line); border-radius: 11px;
+      background: var(--btn-bg); color: var(--ink);
+    }
+
+    select { padding-right: 30px; }
+
+    .avg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .avg { padding: 12px 6px; border-radius: 13px; background: var(--soft); text-align: center; }
+    .avg span { display: block; color: var(--muted); font-size: .73rem; }
+    .avg strong {
+      display: block; margin-top: 4px; font-size: .98rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    details > summary { padding: 4px 0; cursor: pointer; font-weight: 650; }
+    .list { display: grid; gap: 9px; margin-top: 13px; }
+
+    .wave-row, .history-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 12px;
+      border: 1px solid var(--line); border-radius: 13px; background: var(--surface);
+    }
+
+    .wave-row.water-row { border-color: var(--water-border); background: var(--water-row); }
+    .wave-row.note-row { border-color: var(--note-border); background: var(--note-bg); }
+
+    .wave-info, .history-info { min-width: 0; }
+    .wave-title, .history-title { font-weight: 650; }
+    .wave-detail, .history-detail { margin-top: 3px; color: var(--muted); font-size: .82rem; }
+    .wave-detail.note-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+
+    .delete-button, .history-button {
+      flex: 0 0 auto; min-height: 38px; padding: 6px 10px;
+      border: 1px solid var(--line); border-radius: 10px;
+      background: var(--btn-bg); color: var(--ink); font-size: .84rem;
+    }
+
+    .delete-button {
+      border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-ink);
+    }
+
+    .delete-button.water-delete {
+      border-color: var(--water-border); background: var(--btn-bg); color: var(--water-ink);
+    }
+
+    .empty { padding: 12px 0; color: var(--muted); text-align: center; font-size: .9rem; }
+    .note { margin: 18px 2px 0; color: var(--muted); font-size: .79rem; line-height: 1.5; }
+
+    .action-button {
+      width: 100%; min-height: 50px; margin-top: 12px;
+      border: 1px solid var(--danger-border); border-radius: 14px;
+      background: var(--danger-bg); color: var(--danger-ink); font-weight: 650;
+    }
+
+    .action-button.secondary {
+      border-color: var(--line); background: var(--btn-bg); color: var(--ink);
+    }
+
+    .event-inputs { margin-top: 13px; display: grid; gap: 9px; }
+
+    .water-button {
+      width: 100%; min-height: 48px;
+      border: 1px solid var(--water-border); border-radius: 13px;
+      background: var(--water-bg); color: var(--water-ink); font-weight: 650;
+    }
+
+    .note-input { display: grid; gap: 8px; }
+
+    textarea {
+      width: 100%; min-height: 58px; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: 12px;
+      background: var(--btn-bg); color: var(--ink); resize: vertical;
+    }
+
+    .note-button {
+      min-height: 42px; padding: 6px 14px;
+      border: 1px solid var(--line); border-radius: 11px;
+      background: var(--soft); color: var(--ink); font-weight: 650;
+    }
+
+    .viewing-banner {
+      margin: 0 0 14px; padding: 10px; border-radius: 12px;
+      background: var(--soft); color: var(--muted); font-size: .86rem;
+    }
+
+    .setting-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+
+    .setting-row + .setting-row { margin-top: 10px; }
+    .setting-row p { margin: 0; font-size: .92rem; }
+
+    .setting-row select, .setting-row input[type="time"] {
+      min-height: 42px; padding: 4px 10px;
+      border: 1px solid var(--line); border-radius: 11px;
+      background: var(--btn-bg); color: var(--ink);
+    }
+
+    #themeWindowRow[hidden] { display: none !important; }
+
+    /* v11: Benutzerdefinierte Timer */
+    .timer-add-row { display: flex; gap: 8px; margin-top: 13px; }
+    .timer-add-row input[type="text"] { flex: 1 1 auto; min-width: 0; }
+    .timer-add-row input[type="number"] { flex: 0 0 90px; }
+    .timer-add-row button { flex: 0 0 auto; min-height: 42px; padding: 6px 14px; border-radius: 11px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); font-weight: 650; }
+
+    .timer-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; margin-top: 9px;
+      border: 1px solid var(--timer-border); border-radius: 12px;
+      background: var(--timer-bg); color: var(--timer-ink);
+    }
+
+    .timer-row .timer-name { font-weight: 650; }
+    .timer-row .timer-rest { font-variant-numeric: tabular-nums; font-size: .92rem; }
+    .timer-row .timer-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+    .timer-row button {
+      min-height: 34px; padding: 4px 10px; font-size: .8rem;
+      border: 1px solid var(--line); border-radius: 9px;
+      background: var(--btn-bg); color: var(--ink);
+    }
+    .timer-row button.timer-stop {
+      border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-ink);
+    }
+    .timer-row.ringing { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-ink); font-weight: 700; }
+
+    /* v11: Sicherung */
+    .backup-row { display: flex; flex-wrap: wrap; gap: 9px; }
+    .backup-row button {
+      flex: 1 1 150px; min-height: 46px;
+      border: 1px solid var(--line); border-radius: 12px;
+      background: var(--btn-bg); color: var(--ink); font-weight: 650;
+    }
+    .backup-note { margin-top: 10px; color: var(--muted); font-size: .8rem; line-height: 1.5; }
+
+    dialog {
+      width: min(100%, 520px); max-height: 80vh; padding: 0;
+      border: 1px solid var(--line); border-radius: 18px;
+      background: var(--card); color: var(--ink);
+    }
+
+    dialog::backdrop { background: var(--backdrop); }
+
+    .help-head {
+      position: sticky; top: 0; display: flex; align-items: center;
+      justify-content: space-between; padding: 16px 18px 12px;
+      background: var(--card); border-bottom: 1px solid var(--line);
+    }
+
+    .help-head h3 { margin: 0; font-size: 1.1rem; }
+
+    .help-close {
+      min-height: 38px; padding: 4px 14px;
+      border: 1px solid var(--line); border-radius: 10px;
+      background: var(--btn-bg); color: var(--ink);
+    }
+
+    .help-body { padding: 14px 18px 20px; font-size: .9rem; line-height: 1.55; }
+    .help-body h4 { margin: 16px 0 6px; font-size: .95rem; }
+    .help-body h4:first-child { margin-top: 0; }
+    .help-body p { margin: 4px 0 10px; }
+    .help-body ul { margin: 4px 0 10px; padding-left: 20px; }
+    .help-body li { margin: 3px 0; }
+
+    dialog.detail-dialog { width: min(92vw, 420px); max-width: 92vw; }
+
+    .dialog-inner { padding: 20px; }
+    .dialog-title { margin: 0; font-size: 1.06rem; font-weight: 700; }
+    .dialog-sub { margin: 5px 0 0; color: var(--muted); font-size: .84rem; }
+    .dialog-body {
+      margin: 13px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55;
+    }
+
+    .dialog-close {
+      width: 100%; min-height: 46px; margin-top: 16px;
+      border: 1px solid var(--line); border-radius: 13px;
+      background: var(--btn-bg); color: var(--ink); font-weight: 650;
+    }
+
+    @media (max-width: 360px) {
+      main { padding-right: 12px; padding-left: 12px; }
+      .card { padding: 16px 13px; }
+      .stat span, .avg span { font-size: .68rem; }
+      .stat strong, .avg strong { font-size: .88rem; }
+    }
+  </style>
+</head>
+<body>
+  <div id="fatalError" role="alert"></div>
+
+  <main>
+    <header>
+      <h1>Wellen-Tracker</h1>
+      <button class="theme-quick" id="themeQuick" type="button" title="Hell/Dunkel umschalten">🌙</button>
+    </header>
+
+    <div class="viewing-banner" id="viewingBanner" hidden></div>
+
+    <section class="card current" aria-live="polite">
+      <p class="session-date" id="sessionDate"></p>
+      <p class="phase" id="phase">Bereit</p>
+      <p class="timer" id="timer">00:00</p>
+      <button class="main-button" id="toggle" type="button">Welle starten</button>
+      <p class="hint" id="hint">Tippe beim Beginn einer Welle auf den Knopf.</p>
+
+      <div class="stats">
+        <div class="stat"><span>Letzte Welle</span><strong id="lastWave">—</strong></div>
+        <div class="stat"><span>Wellenpause</span><strong id="lastPause">—</strong></div>
+        <div class="stat"><span>Wellenabstand</span><strong id="lastInterval">—</strong></div>
+      </div>
+
+      <p class="water-status" id="waterStatus" hidden></p>
+    </section>
+
+    <div class="graph-head">
+      <h2>Wellenverlauf</h2>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--wave)"></i>Welle</span>
+        <span><i class="dot" style="background:var(--pause)"></i>Pause</span>
+        <span><i class="dash" style="background:var(--water)"></i>Blasensprung</span>
+        <span><i class="dot" style="background:var(--note)"></i>Notiz</span>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="graph-controls">
+        <div class="zoom-buttons">
+          <button class="small-button active" id="modeElapsed" type="button">Seit Start</button>
+          <button class="small-button" id="modeClock" type="button">Uhrzeit</button>
+          <button class="small-button" id="reverseTime" type="button" title="Zeitstrahl im Modus „Seit Start“ umdrehen">◀▶</button>
+        </div>
+        <div class="zoom-buttons">
+          <button class="small-button" id="zoomOut" type="button" aria-label="Herauszoomen">−</button>
+          <button class="small-button" id="zoomIn" type="button" aria-label="Hineinzoomen">+</button>
+          <button class="small-button" id="resetView" type="button">Alles</button>
+        </div>
+      </div>
+      <div class="graph-wrap" id="graphWrap">
+        <canvas id="graph" aria-label="Graphischer Verlauf von Wellen und Pausen"></canvas>
+      </div>
+      <div class="overlay-controls">
+        <label class="check"><input type="checkbox" id="showWater" checked> Blasensprung einblenden</label>
+        <label class="check"><input type="checkbox" id="showNotes" checked> Notizen einblenden</label>
+      </div>
+      <p class="graph-hint">Mit zwei Fingern zoomen, mit einem Finger seitlich verschieben. Notizen und Blasensprünge antippen, um Details zu lesen. „◀▶“ dreht den Zeitstrahl im Modus „Seit Start“ um.</p>
+    </section>
+
+    <h2>Durchschnittswerte</h2>
+    <section class="card">
+      <div class="average-controls">
+        <label for="averageWindow">Zeitraum:</label>
+        <select id="averageWindow">
+          <option value="10">Letzte 10 Minuten</option>
+          <option value="20">Letzte 20 Minuten</option>
+          <option value="30">Letzte 30 Minuten</option>
+          <option value="40">Letzte 40 Minuten</option>
+          <option value="50">Letzte 50 Minuten</option>
+          <option value="60">Letzte 60 Minuten</option>
+        </select>
+      </div>
+      <div class="avg-grid">
+        <div class="avg"><span>Ø Welle</span><strong id="avgWave">—</strong></div>
+        <div class="avg"><span>Ø Pause</span><strong id="avgPause">—</strong></div>
+        <div class="avg"><span>Ø Abstand</span><strong id="avgInterval">—</strong></div>
+      </div>
+    </section>
+
+    <h2>Wellendaten</h2>
+    <section class="card">
+      <div class="event-inputs">
+        <button class="water-button" id="addWater" type="button">Blasensprung dokumentieren</button>
+        <div class="note-input">
+          <textarea id="noteText" rows="2" placeholder="Notiz eintragen (z. B. Position, Befinden) …"></textarea>
+          <button class="note-button" id="addNote" type="button">Notiz speichern</button>
+        </div>
+      </div>
+      <details id="recordsDetails">
+        <summary id="recordsSummary">Wellendaten anzeigen</summary>
+        <div class="list" id="recordsList"></div>
+      </details>
+    </section>
+
+    <h2>Benutzerdefinierte Timer</h2>
+    <section class="card">
+      <p class="graph-hint" style="margin:0 0 4px">Mehrere eigene Timer mit Stichwort, z. B. „Toilettengang“ 15 min. Läuft parallel zur Wellenaufzeichnung.</p>
+      <div class="timer-add-row">
+        <input type="text" id="customTimerLabel" placeholder="Stichwort (z. B. Toilettengang)" maxlength="40">
+        <input type="number" id="customTimerMinutes" min="1" max="720" value="15" aria-label="Minuten">
+        <button id="customTimerStart" type="button">Start</button>
+      </div>
+      <div id="customTimersList"></div>
+    </section>
+
+    <h2>Messungshistorie</h2>
+    <section class="card">
+      <details id="historyDetails">
+        <summary id="historySummary">Gespeicherte Messungen anzeigen</summary>
+        <div class="list" id="historyList"></div>
+      </details>
+    </section>
+
+    <h2>Sicherung &amp; Daten</h2>
+    <section class="card">
+      <div class="backup-row">
+        <button id="exportData" type="button">Sicherung exportieren</button>
+        <button id="importData" type="button">Sicherung importieren</button>
+      </div>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+      <p class="backup-note">Der Export speichert alle Messungen, Blasensprünge, Notizen, benutzerdefinierte Timer und die Farbschema-Einstellung als JSON-Datei. Der Import ersetzt die aktuellen Daten in diesem Browser durch die Datei.</p>
+    </section>
+
+    <button class="action-button secondary" id="returnCurrent" type="button" hidden>
+      Zur aktuellen Messung
+    </button>
+    <button class="action-button" id="finishSession" type="button">Messung beenden</button>
+    <button class="action-button" id="newSession" type="button">Neue Messung starten</button>
+
+    <h2>Einstellungen</h2>
+    <section class="card">
+      <div class="setting-row">
+        <p>Farbschema</p>
+        <select id="themeMode">
+          <option value="manual">manuell umschalten</option>
+          <option value="window">nach Zeitfenster</option>
+          <option value="os">wie System/Browser</option>
+        </select>
+      </div>
+      <div class="setting-row" id="themeWindowRow" hidden>
+        <p>Dunkel von … bis …</p>
+        <span style="display:flex;gap:6px;align-items:center">
+          <input type="time" id="themeStart" value="20:00">
+          <input type="time" id="themeEnd" value="07:00">
+        </span>
+      </div>
+    </section>
+
+    <button class="action-button secondary" id="helpButton" type="button">ℹ️ Anleitung &amp; Hilfe</button>
+
+    <p class="note">
+      Messungen werden automatisch in diesem Browser gespeichert. Sie können durch das
+      Löschen der Browserdaten oder im privaten Modus verloren gehen. Der Tracker dient der
+      Zeitmessung und ersetzt keine medizinische Einschätzung.
+    </p>
+  </main>
+
+  <dialog class="detail-dialog" id="detailDialog">
+    <div class="dialog-inner">
+      <h3 class="dialog-title" id="dialogTitle"></h3>
+      <p class="dialog-sub" id="dialogSub"></p>
+      <div class="dialog-body" id="dialogBody" hidden></div>
+      <button class="dialog-close" id="dialogClose" type="button">Schließen</button>
+    </div>
+  </dialog>
+
+  <dialog id="helpDialog">
+    <div class="help-head">
+      <h3>Anleitung</h3>
+      <button class="help-close" id="helpClose" type="button">Schließen</button>
+    </div>
+    <div class="help-body">
+      <h4>Wellen aufzeichnen</h4>
+      <ul>
+        <li><strong>Welle starten:</strong> Tippe beim Beginn einer Welle auf den großen Knopf. Der Timer läuft.</li>
+        <li><strong>Welle beenden / Pause:</strong> Ein weiterer Tipp beendet die Welle und startet automatisch die Pause.</li>
+        <li><strong>Nächste Welle:</strong> Während der Pause zeigt der Knopf „Nächste Welle starten“ – ein Tipp beendet die Pause und startet die Welle.</li>
+        <li><strong>Lücken:</strong> Nach „Messung beenden“ bzw. einer beendeten Phase bleibt der Timer stehen, bis du wieder auf „Welle starten“ tippst. Zeiten ohne Aufzeichnung erscheinen im Verlauf als Leerstelle.</li>
+      </ul>
+
+      <h4>Wellenverlauf (Zeitstrahl)</h4>
+      <ul>
+        <li><strong>Zwei Ansichten:</strong> „Seit Start“ zeigt die vergangene Zeit seit der ersten Welle, „Uhrzeit“ die tatsächliche Uhrzeit.</li>
+        <li><strong>Zeitstrahl umdrehen („◀▶“):</strong> Im Modus „Seit Start“ kannst du die Richtung umkehren – der Start der Messung steht dann rechts und die jüngeren Wellen laufen nach links. Im Uhrzeit-Modus ist die Taste deaktiviert.</li>
+        <li>Mit − / + zoomen, „Alles“ zeigt den gesamten Verlauf. Zwei Finger zoomen, ein Finger verschiebt seitlich.</li>
+      </ul>
+
+      <h4>Wellendaten-Liste</h4>
+      <p>Jede Welle wird mit <strong>Datum und Uhrzeit</strong> aufgelistet und zeigt <strong>Dauer</strong>, die <strong>Pause danach</strong> und den <strong>Abstand</strong> zur vorherigen Welle.</p>
+
+      <h4>Benutzerdefinierte Timer</h4>
+      <ul>
+        <li>Stichwort (z. B. „Toilettengang“) und Minuten eintragen, dann „Start“ – mehrere Timer können gleichzeitig laufen.</li>
+        <li>Abgelaufene Timer werden farblich hervorgehoben und können quittiert („OK“) werden; mit ✕ verschwindet der Eintrag.</li>
+        <li>Timer gehören zur App (nicht zu einer einzelnen Messung) und sind in der Sicherung enthalten.</li>
+      </ul>
+
+      <h4>Sicherung &amp; Daten</h4>
+      <p>„Sicherung exportieren“ speichert alle Messungen, Wellendaten, Timer und die Farbschema-Einstellung als JSON-Datei. „Sicherung importieren“ stellt diese Datei wieder her und ersetzt dabei die aktuellen Daten des Browsers.</p>
+
+      <h4>Messungen verwalten</h4>
+      <ul>
+        <li>„Messung beenden“ schließt die Aufzeichnung ab; sie bleibt in der Historie. Per „Welle starten“ wird sie fortgesetzt.</li>
+        <li>Über „Öffnen“ in der Messungshistorie kannst du alte Messungen ansehen; „Zur aktuellen Messung“ bringt dich zurück.</li>
+      </ul>
+
+      <h4>Farbschema (hell/dunkel)</h4>
+      <ul>
+        <li><strong>Manuell:</strong> Umschalten über den Mond/Sonne-Button oben rechts oder unter Einstellungen (Standard).</li>
+        <li><strong>Zeitfenster:</strong> Dunkel automatisch in einem Zeitraum (auch über Mitternacht).</li>
+        <li><strong>Wie System/Browser:</strong> Folgt der Geräte-Einstellung.</li>
+      </ul>
+
+      <h4>Verwandte Anwendung</h4>
+      <p>Du stillst (oder planst es) und möchtest deine Stillzeiten ebenfalls bequem tracken?
+      <a href="https://schrottgott.github.io/stilltracker/" target="_blank" rel="noopener">Still-Tracker öffnen ↗</a></p>
+    </div>
+  </dialog>
+
+  <script>
+    (function () {
+      "use strict";
+
+      function showFatal(message) {
+        var box = document.getElementById("fatalError");
+        if (!box) return;
+        box.style.display = "block";
+        box.textContent = "Fehler im Wellen-Tracker: " + message;
+      }
+      window.addEventListener("error", function (event) {
+        showFatal((event.message || "Unbekannter Fehler") +
+          (event.lineno ? " (Zeile " + event.lineno + ")" : ""));
+      });
+
+      /* ==========================================================
+         Wellen-Tracker v11
+         Entwickelt von SchrottGott — 25.11.2026
+         v11: Export/Import, umkehrbarer Zeitstrahl (Seit Start),
+              Datum/Dauer/Pause/Abstand in den Listen,
+              mehrere benutzerdefinierte Timer mit Stichwort.
+         ========================================================== */
+      var AUTHOR_TAG = "Entwickelt von SchrottGott — Wellen-Tracker v11, 2026-11-25";
+      try { console.info(AUTHOR_TAG); } catch (e) { /* ignoriert */ }
+
+      var STORAGE_KEY = "wellen-tracker-sessions-v2";
+      var OLD_STORAGE_KEY = "wellen-tracker-sessions-v1";
+      var MIN_VIEW = 10 * 1000;
+      var MAX_VIEW = 24 * 60 * 60 * 1000;
+
+      function $(id) { return document.getElementById(id); }
+
+      function lastItem(arr) {
+        return arr && arr.length ? arr[arr.length - 1] : undefined;
+      }
+      function findLastMatch(arr, test) {
+        for (var i = arr.length - 1; i >= 0; i--) {
+          if (test(arr[i], i)) return arr[i];
+        }
+        return undefined;
+      }
+
+      var canvas = $("graph");
+      var wrap = $("graphWrap");
+      var ctx = canvas.getContext("2d");
+
+      var sessions = [];
+      var currentId = null;
+      var selectedId = null;
+      var viewSpan = 20 * 60 * 1000;
+      var gesture = null;
+      var timeMode = "elapsed";
+      var viewRight = null;
+      var elapsedReversed = false;   /* v11: Zeitstrahl im Modus "Seit Start" umdrehen */
+
+      var lastFirst = 0;
+      var lastRight = 0;
+      var lastCenter = 0;
+      var lastVisibleSpan = viewSpan;
+      var lastDataEnd = 0;
+      var hitTargets = [];
+      var touchStart = null;
+
+      var theme = { mode: "os", dark: false, start: "20:00", end: "07:00" };
+
+      /* v11: Benutzerdefinierte Timer mit Stichwort */
+      var customTimers = [];   /* { id, label, minutes, startedAt, fired, firedAt } */
+
+      function makeId() {
+        return Date.now() + "-" + Math.random().toString(36).slice(2, 9);
+      }
+
+      function makeSession() {
+        return {
+          id: makeId(),
+          startedAt: Date.now(),
+          endedAt: null,
+          finished: false,
+          segments: [],
+          events: []
+        };
+      }
+
+      function activeSession() {
+        for (var i = 0; i < sessions.length; i++) {
+          if (sessions[i].id === currentId) return sessions[i];
+        }
+        return null;
+      }
+
+      function selectedSession() {
+        for (var i = 0; i < sessions.length; i++) {
+          if (sessions[i].id === selectedId) return sessions[i];
+        }
+        return activeSession();
+      }
+
+      function isCurrentView() {
+        return selectedId === currentId;
+      }
+
+      /* ============ Session-Bereinigung (auch für Import) ============ */
+
+      function cleanSession(raw) {
+        if (!raw || typeof raw.id !== "string" || !raw.segments || !raw.segments.length) return null;
+        var cleanSegments = [];
+        for (var j = 0; j < raw.segments.length; j++) {
+          var seg = raw.segments[j];
+          if (seg && (seg.type === "wave" || seg.type === "pause") &&
+              typeof seg.start === "number" &&
+              (seg.end === null || typeof seg.end === "number")) {
+            cleanSegments.push({ type: seg.type, start: seg.start, end: seg.end });
+          }
+        }
+        if (!cleanSegments.length) return null;
+        var cleanEvents = [];
+        if (raw.events && raw.events.length) {
+          for (var k = 0; k < raw.events.length; k++) {
+            var ev = raw.events[k];
+            if (ev && (ev.type === "water" || ev.type === "note") &&
+                typeof ev.at === "number") {
+              cleanEvents.push({
+                type: ev.type, at: ev.at,
+                text: typeof ev.text === "string" ? ev.text : ""
+              });
+            }
+          }
+        }
+        return {
+          id: raw.id,
+          startedAt: typeof raw.startedAt === "number" ? raw.startedAt : cleanSegments[0].start,
+          endedAt: typeof raw.endedAt === "number" ? raw.endedAt : null,
+          finished: !!raw.finished,
+          segments: cleanSegments,
+          events: cleanEvents
+        };
+      }
+
+      function cleanTimers(raw) {
+        var out = [];
+        if (!raw || !raw.length) return out;
+        for (var i = 0; i < raw.length; i++) {
+          var t = raw[i];
+          if (t && typeof t.id === "string" && typeof t.minutes === "number" &&
+              t.minutes > 0 && typeof t.startedAt === "number") {
+            out.push({
+              id: t.id,
+              label: typeof t.label === "string" ? t.label : "",
+              minutes: t.minutes,
+              startedAt: t.startedAt,
+              fired: !!t.fired,
+              firedAt: typeof t.firedAt === "number" ? t.firedAt : null
+            });
+          }
+        }
+        return out;
+      }
+
+      function load() {
+        try {
+          var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+
+          if (saved && saved.sessions && saved.sessions.length) {
+            sessions = [];
+            for (var i = 0; i < saved.sessions.length; i++) {
+              var clean = cleanSession(saved.sessions[i]);
+              if (clean) sessions.push(clean);
+            }
+            currentId = saved.currentId;
+            var found = false;
+            for (var m = 0; m < sessions.length; m++) {
+              if (sessions[m].id === currentId) { found = true; break; }
+            }
+            if (!found) currentId = null;
+            loadTheme(saved.theme);
+            customTimers = cleanTimers(saved.customTimers);
+          } else {
+            /* Migration von v10 ("sessions-v1") bzw. Vorversion. */
+            var old = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY) || "null");
+            if (old && old.sessions && old.sessions.length) {
+              sessions = [];
+              for (var p = 0; p < old.sessions.length; p++) {
+                var oldClean = cleanSession(old.sessions[p]);
+                if (oldClean) sessions.push(oldClean);
+              }
+              currentId = typeof old.currentId === "string" ? old.currentId : null;
+              var foundOld = false;
+              for (var q = 0; q < sessions.length; q++) {
+                if (sessions[q].id === currentId) { foundOld = true; break; }
+              }
+              if (!foundOld) currentId = null;
+              if (old.theme) loadTheme(old.theme);
+            }
+          }
+        } catch (err) {
+          sessions = [];
+          currentId = null;
+        }
+
+        if (!activeSession()) {
+          var fresh = makeSession();
+          sessions.push(fresh);
+          currentId = fresh.id;
+        }
+
+        selectedId = currentId;
+        save();
+      }
+
+      function save() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            sessions: sessions,
+            currentId: currentId,
+            theme: theme,
+            customTimers: customTimers
+          }));
+        } catch (err) {
+          $("hint").textContent = "Der Browser konnte die Messung nicht speichern.";
+        }
+      }
+
+      function closeOpenSegment(session, at) {
+        if (!session) return;
+        var open = findLastMatch(session.segments, function (segment) {
+          return segment.end === null;
+        });
+        if (open) open.end = at;
+      }
+
+      function fmt(ms) {
+        if (!isFinite(ms) || ms < 0) return "—";
+        var sec = Math.floor(ms / 1000);
+        var min = Math.floor(sec / 60);
+        var rem = sec % 60;
+        return (min < 10 ? "0" : "") + min + ":" + (rem < 10 ? "0" : "") + rem;
+      }
+
+      function dateTime(ts) {
+        return new Date(ts).toLocaleString([], {
+          year: "numeric", month: "short", day: "numeric",
+          hour: "2-digit", minute: "2-digit"
+        });
+      }
+
+      function timeOfDay(ts) {
+        return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      }
+
+      /* v11: Datum inkl. Wochentag für die Listen */
+      function dayLabel(ts) {
+        return new Date(ts).toLocaleDateString([], {
+          weekday: "short", year: "numeric", month: "short", day: "numeric"
+        });
+      }
+
+      function agoLabel(ms) {
+        if (!isFinite(ms) || ms < 0) return "";
+        var sec = Math.floor(ms / 1000);
+        if (sec < 60) return "gerade eben";
+        var min = Math.floor(sec / 60);
+        if (min < 60) return "vor " + min + " min";
+        var h = Math.floor(min / 60);
+        return "vor " + h + " h " + (min % 60 < 10 ? "0" : "") + (min % 60) + " min";
+      }
+
+      function waves(session) {
+        if (!session) return [];
+        return session.segments.filter(function (s) { return s.type === "wave"; });
+      }
+
+      function pauses(session) {
+        if (!session) return [];
+        return session.segments.filter(function (s) { return s.type === "pause"; });
+      }
+
+      function waterEvents(session) {
+        if (!session) return [];
+        return session.events.filter(function (e) { return e.type === "water"; });
+      }
+
+      function noteEvents(session) {
+        if (!session) return [];
+        return session.events.filter(function (e) { return e.type === "note"; });
+      }
+
+      function duration(segment, now) {
+        var end = segment.end === null || segment.end === undefined ? now : segment.end;
+        return Math.max(0, end - segment.start);
+      }
+
+      function average(values) {
+        if (!values.length) return null;
+        var sum = 0;
+        for (var i = 0; i < values.length; i++) sum += values[i];
+        return sum / values.length;
+      }
+
+      /* v11: Pause direkt nach einer Welle (Index in Wellenliste) */
+      function pauseAfterWave(session, wave) {
+        var waveEnd = wave.end === null || wave.end === undefined ? null : wave.end;
+        if (waveEnd === null) return null;
+        return findLastMatch(session.segments, function (seg) {
+          return seg.type === "pause" && seg.start === waveEnd;
+        }) || null;
+      }
+
+      function escapeHtml(text) {
+        return String(text)
+          .split("&").join("&amp;")
+          .split("<").join("&lt;")
+          .split(">").join("&gt;");
+      }
+
+            /* v11.1: Automatische Timer-Notizen in der aktiven Messung */
+      function addAutoNote(session, text) {
+        if (!session || session.finished) return;
+        session.events.push({ type: "note", at: Date.now(), text: text });
+      }
+
+      /* ===================== Theme ===================== */
+
+      var LIGHT_THEME_COLOR = "#f6eee7";
+      var DARK_THEME_COLOR = "#1c1714";
+
+      function minutesOf(hhmm) {
+        var parts = String(hhmm || "").split(":");
+        var h = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
+        if (!isFinite(h) || !isFinite(m)) return null;
+        return h * 60 + m;
+      }
+
+      function inWindow(now) {
+        var cur = now.getHours() * 60 + now.getMinutes();
+        var s = minutesOf(theme.start), e = minutesOf(theme.end);
+        if (s === null || e === null || s === e) return false;
+        return s < e ? (cur >= s && cur < e) : (cur >= s || cur < e);
+      }
+
+      var osDarkQuery = window.matchMedia
+        ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+      function themeShouldBeDark(now) {
+        if (theme.mode === "os") return osDarkQuery ? osDarkQuery.matches : false;
+        if (theme.mode === "window") return inWindow(now);
+        return theme.dark;
+      }
+
+      function loadTheme(raw) {
+        if (!raw || typeof raw !== "object") return;
+        if (raw.mode === "manual" || raw.mode === "window" || raw.mode === "os") {
+          theme.mode = raw.mode;
+        }
+        theme.dark = !!raw.dark;
+        if (typeof raw.start === "string" && /^\d{2}:\d{2}$/.test(raw.start)) theme.start = raw.start;
+        if (typeof raw.end === "string" && /^\d{2}:\d{2}$/.test(raw.end)) theme.end = raw.end;
+      }
+
+      function applyTheme(forceRedraw) {
+        var dark = themeShouldBeDark(new Date());
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        $("metaThemeColor").setAttribute("content", dark ? DARK_THEME_COLOR : LIGHT_THEME_COLOR);
+        $("themeQuick").textContent = dark ? "☀️" : "🌙";
+        $("themeQuick").title = dark ? "Helles Design aktivieren" : "Dunkles Design aktivieren";
+        if (forceRedraw) drawGraph(Date.now());
+      }
+
+      function setThemeMode(mode) {
+        theme.mode = mode;
+        if (mode === "manual") {
+          theme.dark = document.documentElement.getAttribute("data-theme") === "dark";
+        }
+        $("themeMode").value = mode;
+        $("themeWindowRow").hidden = mode !== "window";
+        applyTheme(true);
+        save();
+      }
+
+      $("themeQuick").addEventListener("click", function () {
+        var dark = document.documentElement.getAttribute("data-theme") === "dark";
+        theme.mode = "manual";
+        theme.dark = !dark;
+        $("themeMode").value = "manual";
+        $("themeWindowRow").hidden = true;
+        applyTheme(true);
+        save();
+      });
+
+      $("themeMode").addEventListener("change", function () { setThemeMode($("themeMode").value); });
+      $("themeStart").addEventListener("change", function () {
+        theme.start = $("themeStart").value; applyTheme(true); save();
+      });
+      $("themeEnd").addEventListener("change", function () {
+        theme.end = $("themeEnd").value; applyTheme(true); save();
+      });
+      if (osDarkQuery) {
+        var osHandler = function () { if (theme.mode === "os") applyTheme(true); };
+        if (osDarkQuery.addEventListener) osDarkQuery.addEventListener("change", osHandler);
+        else if (osDarkQuery.addListener) osDarkQuery.addListener(osHandler);
+      }
+
+      /* ===================== Render: Kopf ===================== */
+
+      function renderCurrent(now) {
+        var session = selectedSession();
+        var currentView = isCurrentView();
+        var segments = session ? session.segments : [];
+        var active = findLastMatch(segments, function (s) { return s.end === null; });
+        var isWave = currentView && active && active.type === "wave";
+        var isPause = currentView && active && active.type === "pause";
+        var sessionFinished = currentView && !!(session && session.finished);
+
+        $("sessionDate").textContent = session
+          ? dayLabel(session.startedAt) + " · " + timeOfDay(session.startedAt) + " Uhr" +
+            (session.endedAt ? " · beendet: " + dateTime(session.endedAt) : "")
+          : "";
+
+        $("viewingBanner").hidden = currentView;
+        $("viewingBanner").textContent = currentView
+          ? ""
+          : "Du siehst eine gespeicherte Messung. Sie kann hier nicht verändert werden.";
+
+        $("phase").textContent = !currentView
+          ? (session && session.finished ? "Messung beendet" : "Gespeicherte Messung")
+          : isWave
+            ? "Welle läuft"
+            : isPause
+              ? "Wellenpause"
+              : sessionFinished
+                ? "Messung beendet – fortsetzbar"
+                : "Bereit";
+
+        $("timer").textContent = isWave ? fmt(now - active.start) : "00:00";
+
+        var toggle = $("toggle");
+        toggle.disabled = false;
+        toggle.textContent = isWave
+          ? "Welle beenden"
+          : isPause
+            ? "Nächste Welle starten"
+            : "Welle starten";
+
+        toggle.classList.toggle("pause-mode", isPause);
+        $("hint").textContent = !currentView
+          ? "Wechsle zurück zur aktuellen Messung, um weiter aufzuzeichnen."
+          : isWave
+            ? "Tippe am Ende der Welle erneut."
+            : isPause
+              ? "Der Timer steht während der Pause. Tippe beim Beginn der nächsten Welle."
+              : sessionFinished
+                ? "Diese Messung war beendet – tippe „Welle starten“, um sie fortzusetzen. Die Zwischenzeit bleibt frei."
+                : "Tippe beim Beginn einer Welle auf den Knopf.";
+
+        $("finishSession").disabled = !currentView || sessionFinished;
+        $("finishSession").textContent = sessionFinished ? "Messung beendet" : "Messung beenden";
+        $("returnCurrent").hidden = currentView;
+
+        var waterButton = $("addWater");
+        waterButton.disabled = !currentView || sessionFinished;
+        waterButton.textContent = sessionFinished && currentView
+          ? "Messung beendet"
+          : "Blasensprung dokumentieren";
+        $("noteText").disabled = !currentView || sessionFinished;
+        $("addNote").disabled = !currentView || sessionFinished;
+
+        var ws = waves(session);
+        var ps = pauses(session);
+        var lastWave = lastItem(ws);
+        var lastPause = lastItem(ps);
+        var interval = null;
+        if (ws.length >= 2) interval = ws[ws.length - 1].start - ws[ws.length - 2].start;
+
+        $("lastWave").textContent = lastWave ? fmt(duration(lastWave, now)) : "—";
+        $("lastPause").textContent = lastPause ? fmt(duration(lastPause, now)) : "—";
+        $("lastInterval").textContent = interval === null ? "—" : fmt(interval);
+
+        var lastWater = lastItem(waterEvents(session));
+        var waterStatus = $("waterStatus");
+        if (lastWater) {
+          waterStatus.hidden = false;
+          waterStatus.textContent = "Blasensprung: " + timeOfDay(lastWater.at) +
+            " Uhr · " + agoLabel(now - lastWater.at);
+        } else {
+          waterStatus.hidden = true;
+        }
+
+        renderAverages(session, now);
+      }
+
+      function renderAverages(session, now) {
+        if (!session) {
+          $("avgWave").textContent = "—";
+          $("avgPause").textContent = "—";
+          $("avgInterval").textContent = "—";
+          return;
+        }
+
+        var windowMs = Number($("averageWindow").value) * 60 * 1000;
+        var from = now - windowMs;
+        var ws = waves(session);
+        var ps = pauses(session);
+
+        var waveValues = [];
+        var pauseValues = [];
+        var intervalValues = [];
+
+        for (var i = 0; i < ws.length; i++) {
+          if (ws[i].start >= from && ws[i].end !== null && ws[i].end !== undefined) {
+            waveValues.push(duration(ws[i], now));
+          }
+        }
+        for (var j = 0; j < ps.length; j++) {
+          if (ps[j].start >= from && ps[j].end !== null && ps[j].end !== undefined) {
+            pauseValues.push(duration(ps[j], now));
+          }
+        }
+        for (var k = 1; k < ws.length; k++) {
+          if (ws[k].start >= from) intervalValues.push(ws[k].start - ws[k - 1].start);
+        }
+
+        var avgWave = average(waveValues);
+        var avgPause = average(pauseValues);
+        var avgInterval = average(intervalValues);
+
+        $("avgWave").textContent = avgWave === null ? "—" : fmt(avgWave);
+        $("avgPause").textContent = avgPause === null ? "—" : fmt(avgPause);
+        $("avgInterval").textContent = avgInterval === null ? "—" : fmt(avgInterval);
+      }
+
+      /* ===================== Render: Wellendaten-Liste ===================== */
+
+      function renderList(session, now) {
+        var list = $("recordsList");
+        var ws = waves(session);
+        var water = waterEvents(session);
+        var notes = noteEvents(session);
+        var editable = isCurrentView() && !(session && session.finished);
+
+        var summary = "Wellendaten anzeigen (" + ws.length;
+        if (water.length) summary += " · " + water.length + " " + (water.length > 1 ? "Blasensprünge" : "Blasensprung");
+        if (notes.length) summary += " · " + notes.length + " Notiz" + (notes.length > 1 ? "en" : "");
+        summary += ")";
+        $("recordsSummary").textContent = summary;
+
+        if (!ws.length && !water.length && !notes.length) {
+          list.innerHTML = '<div class="empty">Noch keine Wellen aufgezeichnet.</div>';
+          return;
+        }
+
+        var items = [];
+        for (var i = 0; i < ws.length; i++) {
+          items.push({ kind: "wave", at: ws[i].start, wave: ws[i], num: i + 1 });
+        }
+        for (var j = 0; j < water.length; j++) {
+          items.push({ kind: "water", at: water[j].at, event: water[j], num: j + 1 });
+        }
+        for (var k = 0; k < notes.length; k++) {
+          items.push({ kind: "note", at: notes[k].at, event: notes[k], num: k + 1 });
+        }
+        items.sort(function (a, b) { return b.at - a.at; });
+
+        var html = "";
+        for (var n = 0; n < items.length; n++) {
+          var item = items[n];
+          var time = timeOfDay(item.at);
+          var day = dayLabel(item.at);
+
+          if (item.kind === "wave") {
+            /* v11: Datum, Dauer, Pause danach, Abstand */
+            var running = item.wave.end === null || item.wave.end === undefined;
+            var length = running ? "läuft" : fmt(item.wave.end - item.wave.start);
+
+            var pauseInfo = null;
+            var intervalInfo = null;
+            if (item.num > 1) {
+              var prev = ws[item.num - 2];
+              intervalInfo = item.wave.start - prev.start;
+            }
+            var nextPause = pauseAfterWave(session, item.wave);
+            if (nextPause) pauseInfo = duration(nextPause, now);
+
+            var details = "Dauer: " + length;
+            if (pauseInfo !== null) details += " · Pause danach: " + fmt(pauseInfo);
+            if (intervalInfo !== null) details += " · Abstand: " + fmt(intervalInfo);
+
+            html +=
+              '<div class="wave-row">' +
+                '<div class="wave-info">' +
+                  '<div class="wave-title">Welle ' + item.num + ' · ' + day + ' · ' + time + ' Uhr</div>' +
+                  '<div class="wave-detail">' + details + '</div>' +
+                '</div>' +
+                (editable
+                  ? '<button class="delete-button" type="button" data-delete-wave="' + item.wave.start + '">Löschen</button>'
+                  : "") +
+              '</div>';
+          } else if (item.kind === "water") {
+            html +=
+              '<div class="wave-row water-row">' +
+                '<div class="wave-info">' +
+                  '<div class="wave-title">Blasensprung · ' + day + ' · ' + time + ' Uhr</div>' +
+                  '<div class="wave-detail">' + agoLabel(now - item.at) + '</div>' +
+                '</div>' +
+                (editable
+                  ? '<button class="delete-button water-delete" type="button" data-delete-water="' + item.at + '">Löschen</button>'
+                  : "") +
+              '</div>';
+          } else {
+            html +=
+              '<div class="wave-row note-row">' +
+                '<div class="wave-info">' +
+                  '<div class="wave-title">Notiz N' + item.num + ' · ' + day + ' · ' + time + ' Uhr</div>' +
+                  '<div class="wave-detail note-text">' + escapeHtml(item.event.text) + '</div>' +
+                '</div>' +
+                (editable
+                  ? '<button class="delete-button" type="button" data-delete-note="' + item.at + '">Löschen</button>'
+                  : "") +
+              '</div>';
+          }
+        }
+
+        list.innerHTML = html;
+
+        var deleteWaveButtons = list.querySelectorAll("[data-delete-wave]");
+        for (var a = 0; a < deleteWaveButtons.length; a++) {
+          deleteWaveButtons[a].addEventListener("click", function () {
+            deleteWave(Number(this.getAttribute("data-delete-wave")));
+          });
+        }
+        var deleteWaterButtons = list.querySelectorAll("[data-delete-water]");
+        for (var b = 0; b < deleteWaterButtons.length; b++) {
+          deleteWaterButtons[b].addEventListener("click", function () {
+            deleteEvent("water", Number(this.getAttribute("data-delete-water")));
+          });
+        }
+        var deleteNoteButtons = list.querySelectorAll("[data-delete-note]");
+        for (var c = 0; c < deleteNoteButtons.length; c++) {
+          deleteNoteButtons[c].addEventListener("click", function () {
+            deleteEvent("note", Number(this.getAttribute("data-delete-note")));
+          });
+        }
+      }
+
+      /* ===================== Render: Historie ===================== */
+
+      function renderHistory() {
+        var list = $("historyList");
+        var ordered = sessions.slice().sort(function (a, b) { return b.startedAt - a.startedAt; });
+
+        $("historySummary").textContent = "Gespeicherte Messungen anzeigen (" + sessions.length + ")";
+
+        if (!ordered.length) {
+          list.innerHTML = '<div class="empty">Noch keine gespeicherten Messungen.</div>';
+          return;
+        }
+
+        var html = "";
+        for (var i = 0; i < ordered.length; i++) {
+          var session = ordered[i];
+          var isCurrent = session.id === currentId;
+          var isSelected = session.id === selectedId;
+          var label = isCurrent ? "Aktuell" : (session.finished ? "Beendet" : "Gespeichert");
+          var ws = waves(session);
+          var count = ws.length;
+          var extras = [];
+
+          /* v11: Datum prominent, Wellen-Gesamtdauer, Ø-Abstand */
+          var waveSum = 0;
+          for (var w = 0; w < ws.length; w++) {
+            if (ws[w].end !== null && ws[w].end !== undefined) waveSum += ws[w].end - ws[w].start;
+          }
+          if (count) {
+            extras.push(count + (count === 1 ? " Welle" : " Wellen") + " · Σ " + fmt(waveSum));
+          }
+          if (ws.length >= 2) {
+            var ivSum = 0;
+            for (var iv = 1; iv < ws.length; iv++) ivSum += ws[iv].start - ws[iv - 1].start;
+            extras.push("Ø Abstand " + fmt(ivSum / (ws.length - 1)));
+          }
+          if (waterEvents(session).length) extras.push(waterEvents(session).length + "× Blasensprung");
+          if (noteEvents(session).length) extras.push(noteEvents(session).length + " Notiz(en)");
+
+          html +=
+            '<div class="history-row">' +
+              '<div class="history-info">' +
+                '<div class="history-title">' + dayLabel(session.startedAt) + ' · ' + timeOfDay(session.startedAt) + ' Uhr</div>' +
+                '<div class="history-detail">' + label +
+                  (extras.length ? " · " + extras.join(" · ") : "") + '</div>' +
+              '</div>' +
+              '<div style="display:flex;gap:6px;flex:0 0 auto">' +
+                '<button class="history-button" type="button" data-open="' + session.id + '"' +
+                  (isSelected ? " disabled" : "") + '>' +
+                  (isSelected ? "Angezeigt" : "Öffnen") +
+                '</button>' +
+                '<button class="delete-button" type="button" data-del="' + session.id + '">Löschen</button>' +
+              '</div>' +
+            '</div>';
+        }
+
+        list.innerHTML = html;
+
+        var openButtons = list.querySelectorAll("[data-open]");
+        for (var j = 0; j < openButtons.length; j++) {
+          openButtons[j].addEventListener("click", function () {
+            selectedId = this.getAttribute("data-open");
+            viewRight = null;
+            render();
+          });
+        }
+
+        var delButtons = list.querySelectorAll("[data-del]");
+        for (var k = 0; k < delButtons.length; k++) {
+          delButtons[k].addEventListener("click", function () {
+            deleteHistory(this.getAttribute("data-del"));
+          });
+        }
+      }
+
+      function deleteHistory(id) {
+        var session = null;
+        for (var i = 0; i < sessions.length; i++) {
+          if (sessions[i].id === id) { session = sessions[i]; break; }
+        }
+        if (!session) return;
+
+        var isCurrent = session.id === currentId;
+        if (!confirm("Diese Messung (Beginn " + dateTime(session.startedAt) + ") endgültig löschen? Dies kann nicht rückgängig gemacht werden.")) {
+          return;
+        }
+
+        var kept = [];
+        for (var j = 0; j < sessions.length; j++) {
+          if (sessions[j].id !== id) kept.push(sessions[j]);
+        }
+        sessions = kept;
+
+        if (isCurrent) {
+          if (!sessions.length) {
+            var fresh = makeSession();
+            sessions.push(fresh);
+          }
+          currentId = sessions[sessions.length - 1].id;
+        }
+        if (selectedId === id) selectedId = currentId;
+
+        save();
+        render();
+      }
+
+      function deleteWave(start) {
+        var session = activeSession();
+        if (!session || !isCurrentView() || session.finished) return;
+
+        var ws = waves(session);
+        var index = -1;
+        for (var i = 0; i < ws.length; i++) {
+          if (ws[i].start === start) { index = i; break; }
+        }
+        if (index < 0) return;
+
+        if (!confirm("Diese Welle löschen? Ihre Dauer und die folgende Pause werden der vorherigen Pause zugeschlagen, falls eine vorhanden ist.")) {
+          return;
+        }
+
+        var wave = ws[index];
+        var previousWave = index > 0 ? ws[index - 1] : null;
+        var nextWave = index < ws.length - 1 ? ws[index + 1] : null;
+
+        var previousPause = null;
+        if (previousWave) {
+          var prevEnd = previousWave.end !== null && previousWave.end !== undefined
+            ? previousWave.end : previousWave.start;
+          for (var p = 0; p < session.segments.length; p++) {
+            var seg = session.segments[p];
+            if (seg.type === "pause" && seg.start >= prevEnd && seg.start < wave.start) {
+              previousPause = seg;
+            }
+          }
+        }
+
+        var waveEnd = wave.end !== null && wave.end !== undefined ? wave.end : wave.start;
+        var followingPause = null;
+        for (var q = 0; q < session.segments.length; q++) {
+          var seg2 = session.segments[q];
+          if (seg2.type === "pause" && seg2.start >= waveEnd &&
+              (!nextWave || seg2.start < nextWave.start)) {
+            followingPause = seg2;
+          }
+        }
+
+        if (previousPause) {
+          previousPause.end = followingPause
+            ? followingPause.end
+            : wave.end;
+        }
+
+        var removeMap = {};
+        removeMap[wave.start + "-" + wave.type] = true;
+        if (followingPause) removeMap[followingPause.start + "-" + followingPause.type] = true;
+
+        if (!previousWave && !previousPause) {
+          for (var r = 0; r < session.segments.length; r++) {
+            var seg3 = session.segments[r];
+            if (seg3.type === "pause" && seg3.end !== null && seg3.end <= wave.start) {
+              removeMap[seg3.start + "-" + seg3.type] = true;
+            }
+          }
+        }
+
+        var kept = [];
+        for (var s = 0; s < session.segments.length; s++) {
+          var seg4 = session.segments[s];
+          if (!removeMap[seg4.start + "-" + seg4.type]) kept.push(seg4);
+        }
+        session.segments = kept;
+
+        save();
+        render();
+      }
+
+      function deleteEvent(type, at) {
+        var session = activeSession();
+        if (!session || !isCurrentView() || session.finished) return;
+
+        var label = type === "water" ? "Diesen Blasensprung" : "Diese Notiz";
+        if (!confirm(label + " löschen?")) return;
+
+        var kept = [];
+        for (var i = 0; i < session.events.length; i++) {
+          var ev = session.events[i];
+          if (!(ev.type === type && ev.at === at)) kept.push(ev);
+        }
+        session.events = kept;
+
+        save();
+        render();
+      }
+
+      function addWater() {
+        var session = activeSession();
+        if (!session || selectedId !== currentId || session.finished) return;
+
+        session.events.push({ type: "water", at: Date.now(), text: "" });
+        save();
+        render();
+        $("recordsDetails").open = true;
+      }
+
+      function addNote() {
+        var session = activeSession();
+        if (!session || selectedId !== currentId || session.finished) return;
+
+        var field = $("noteText");
+        var text = field.value.replace(/^\s+|\s+$/g, "");
+        if (!text) {
+          field.focus();
+          return;
+        }
+
+        session.events.push({ type: "note", at: Date.now(), text: text });
+        field.value = "";
+        save();
+        render();
+        $("recordsDetails").open = true;
+      }
+
+
+      function openDetailDialog(target, now) {
+        var title = $("dialogTitle");
+        var sub = $("dialogSub");
+        var body = $("dialogBody");
+
+        if (target.type === "note") {
+          title.textContent = "Notiz N" + target.num + " · " + timeOfDay(target.event.at) + " Uhr";
+          sub.textContent = agoLabel(now - target.event.at);
+          body.hidden = false;
+          body.textContent = target.event.text || "(Kein Text)";
+        } else {
+          title.textContent = "Blasensprung · " + timeOfDay(target.event.at) + " Uhr";
+          sub.textContent = agoLabel(now - target.event.at);
+          body.hidden = true;
+          body.textContent = "";
+        }
+
+        $("detailDialog").showModal();
+      }
+
+      function pad2(value) {
+        return value < 10 ? "0" + value : String(value);
+      }
+
+      function axisLabel(mode, elapsedMs, absoluteTs) {
+        if (mode === "clock") {
+          var d = new Date(absoluteTs);
+          return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+        }
+        var seconds = Math.max(0, Math.floor(elapsedMs / 1000));
+        var hours = Math.floor(seconds / 3600);
+        var minutes = Math.floor((seconds % 3600) / 60);
+        var remainder = seconds % 60;
+
+        if (hours > 0) {
+          return hours + ":" + pad2(minutes) + ":" + pad2(remainder);
+        }
+        if (minutes > 0) {
+          return minutes + ":" + pad2(remainder) + " min";
+        }
+        return remainder + " sec";
+      }
+
+      function resizeCanvas() {
+        var rect = canvas.getBoundingClientRect();
+        var dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * dpr));
+        canvas.height = Math.max(1, Math.round(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        drawGraph(Date.now());
+      }
+
+      function roundRectPath(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      }
+
+      function themeColors() {
+        var cs = getComputedStyle(document.documentElement);
+        function get(name, fallback) {
+          var value = cs.getPropertyValue(name).trim();
+          return value || fallback;
+        }
+        return {
+          bg: get("--surface", "#fffdfb"),
+          track: get("--track", "#f0e7e0"),
+          grid: get("--line", "#eee4dc"),
+          text: get("--muted", "#796b65"),
+          wave: get("--wave", "#bd6553"),
+          pause: get("--pause", "#d9b989"),
+          water: get("--water", "#7d9bb8"),
+          note: get("--note", "#a3814f")
+        };
+      }
+
+      function drawGraph(now) {
+        var tc = themeColors();
+        var session = selectedSession();
+        var segments = session ? session.segments : [];
+        var rect = canvas.getBoundingClientRect();
+        var w = rect.width;
+        var h = rect.height;
+        if (!w || !h) return;
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = tc.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        hitTargets = [];
+
+        if (!segments.length) {
+          ctx.fillStyle = tc.text;
+          ctx.font = "14px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("Dein Verlauf erscheint hier", w / 2, h / 2);
+          return;
+        }
+
+        var first = segments[0].start;
+        var dataEnd = session.finished && session.endedAt ? session.endedAt : now;
+        for (var i = 0; i < segments.length; i++) {
+          var segEnd = segments[i].end !== null && segments[i].end !== undefined ? segments[i].end : now;
+          if (segEnd > dataEnd) dataEnd = segEnd;
+        }
+
+        var available = Math.max(0, dataEnd - first);
+        var visibleSpan = Math.min(viewSpan, Math.max(available, 1));
+
+        var right = viewRight === null ? dataEnd : Math.min(viewRight, dataEnd);
+        var left = Math.max(first, right - visibleSpan);
+        if (viewRight !== null) viewRight = Math.max(viewRight, first + visibleSpan);
+
+        var actualSpan = Math.max(1, right - left);
+
+        /* v11: Im Modus "Seit Start" kann der Zeitstrahl umgedreht werden:
+           Anfang rechts, spätere Wellen laufen nach links. */
+        var reversedAxis = (timeMode === "elapsed" && elapsedReversed);
+
+        lastFirst = first;
+        lastRight = right;
+        lastCenter = (left + right) / 2;
+        lastVisibleSpan = visibleSpan;
+        lastDataEnd = dataEnd;
+
+        var padL = 14;
+        var padR = 14;
+        var chartW = w - padL - padR;
+        var y = 56;
+        var barH = 38;
+
+        function mapX(time) {
+          return padL + ((time - left) / actualSpan) * chartW;
+        }
+
+        ctx.strokeStyle = tc.grid;
+        ctx.lineWidth = 1;
+        ctx.fillStyle = tc.text;
+        ctx.font = "11px system-ui, sans-serif";
+        ctx.textAlign = "center";
+
+        var divisions = 4;
+        for (var d = 0; d <= divisions; d++) {
+          var gx = padL + chartW * d / divisions;
+          ctx.beginPath();
+          ctx.moveTo(gx, 32);
+          ctx.lineTo(gx, 132);
+          ctx.stroke();
+
+          /* Bei umgedrehter Achse  */
+          var time = left + actualSpan * d / divisions;
+          if (reversedAxis) {
+            /* v11.1: Nur die Beschriftung dreht sich – Bezug ist immer
+               der Jetzt-Moment, auch wenn die Achse verschoben wurde. */
+            ctx.fillText(axisLabel("elapsed", now - time, 0), gx, 155);
+          } else {
+            ctx.fillText(axisLabel(timeMode, time - first, time), gx, 155);
+          }
+        }
+
+        ctx.fillStyle = tc.track;
+        roundRectPath(padL, y, chartW, barH, 9);
+        ctx.fill();
+
+        ctx.save();
+        roundRectPath(padL, y, chartW, barH, 9);
+        ctx.clip();
+
+        for (var s = 0; s < segments.length; s++) {
+          var segment = segments[s];
+          var end = segment.end !== null && segment.end !== undefined ? segment.end : now;
+          var x1 = mapX(segment.start);
+          var x2 = mapX(end);
+          if (x2 < padL || x1 > w - padR) continue;
+
+          ctx.fillStyle = segment.type === "wave" ? tc.wave : tc.pause;
+          ctx.fillRect(x1, y, Math.max(2, x2 - x1), barH);
+        }
+        ctx.restore();
+
+        if ($("showWater").checked) {
+          var waters = waterEvents(session);
+          for (var wi = 0; wi < waters.length; wi++) {
+            var wEvent = waters[wi];
+            if (wEvent.at < left || wEvent.at > right) continue;
+            var wx = mapX(wEvent.at);
+            if (wx < padL || wx > w - padR) continue;
+
+            ctx.save();
+            ctx.strokeStyle = tc.water;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath();
+            ctx.moveTo(wx, y - 8);
+            ctx.lineTo(wx, y + barH + 6);
+            ctx.stroke();
+            ctx.restore();
+
+            ctx.fillStyle = tc.water;
+            ctx.font = "bold 10px system-ui, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("BS", wx, y - 13);
+
+            hitTargets.push({
+              type: "water",
+              event: wEvent,
+              num: wi + 1,
+              x: wx,
+              top: y - 28,
+              bottom: y + barH + 14,
+              halfWidth: 30
+            });
+          }
+        }
+
+        if ($("showNotes").checked) {
+          var notes = noteEvents(session);
+          ctx.font = "10px system-ui, sans-serif";
+          for (var ni = 0; ni < notes.length; ni++) {
+            var nEvent = notes[ni];
+            if (nEvent.at < left || nEvent.at > right) continue;
+            var nx = mapX(nEvent.at);
+            if (nx < padL || nx > w - padR) continue;
+
+            ctx.fillStyle = tc.note;
+            ctx.beginPath();
+            ctx.arc(nx, y + barH + 12, 4, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = tc.text;
+            ctx.textAlign = "left";
+            ctx.fillText("N" + (ni + 1), nx + 7, y + barH + 16);
+
+            hitTargets.push({
+              type: "note",
+              event: nEvent,
+              num: ni + 1,
+              x: nx,
+              y: y + barH + 12,
+              radius: 34
+            });
+          }
+        }
+
+        ctx.fillStyle = tc.text;
+        ctx.font = "11px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        var modeText = timeMode === "clock" ? "Uhrzeit" : "Zeit seit erster Welle";
+        if (reversedAxis) modeText += " · seither verstrichene Zeit";
+        ctx.fillText(modeText, padL, 177);
+      }
+
+      function findHitTarget(clientX, clientY) {
+        if (!hitTargets.length) return null;
+
+        var rect = canvas.getBoundingClientRect();
+        var px = clientX - rect.left;
+        var py = clientY - rect.top;
+
+        var i, target, distance;
+
+        /* Blasensprünge: nur obere Hälfte */
+        for (i = 0; i < hitTargets.length; i++) {
+          target = hitTargets[i];
+          if (target.type !== "water") continue;
+          if (Math.abs(px - target.x) <= target.halfWidth &&
+              py >= target.top && py <= target.bottom && py < 75) {
+            return target;
+          }
+        }
+
+        /* Notizen: nur untere Hälfte */
+        for (i = 0; i < hitTargets.length; i++) {
+          target = hitTargets[i];
+          if (target.type !== "note") continue;
+          if (Math.sqrt((px - target.x) * (px - target.x) + (py - target.y) * (py - target.y)) <= target.radius && py >= 75) {
+            return target;
+          }
+        }
+
+        var best = null;
+        var bestDistance = Infinity;
+
+        for (i = 0; i < hitTargets.length; i++) {
+          target = hitTargets[i];
+          if (target.type === "water") {
+            if (py < target.top || py > target.bottom || py >= 75) continue;
+            distance = Math.abs(px - target.x);
+          } else {
+            distance = Math.sqrt((px - target.x) * (px - target.x) + (py - target.y) * (py - target.y));
+          }
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            best = target;
+          }
+        }
+
+        if (best && bestDistance <= 14) return best;
+        return null;
+      }
+
+      function handleTap(clientX, clientY) {
+        var target = findHitTarget(clientX, clientY);
+        if (target) openDetailDialog(target, Date.now());
+      }
+
+      function render() {
+        var now = Date.now();
+        var session = selectedSession();
+        renderCurrent(now);
+        renderList(session, now);
+        renderHistory();
+        renderCustomTimers(now);
+        drawGraph(now);
+      }
+
+      function setTimeMode(mode) {
+        timeMode = mode;
+        $("modeElapsed").classList.toggle("active", mode === "elapsed");
+        $("modeClock").classList.toggle("active", mode === "clock");
+        $("reverseTime").disabled = (mode !== "elapsed");
+        $("reverseTime").classList.toggle("active", elapsedReversed && mode === "elapsed");
+        drawGraph(Date.now());
+      }
+
+      function zoomBy(factor) {
+        viewSpan = Math.max(MIN_VIEW, Math.min(MAX_VIEW, viewSpan * factor));
+        if (lastDataEnd) {
+          var target = lastCenter + viewSpan / 2;
+          viewRight = target >= lastDataEnd ? null : target;
+        }
+        drawGraph(Date.now());
+      }
+
+      /* ===================== v11: Benutzerdefinierte Timer ===================== */
+
+      var ringingTimerId = null;
+
+      function startCustomTimer() {
+        var label = $("customTimerLabel").value.replace(/^\s+|\s+$/g, "");
+        var minutes = Math.round(Number($("customTimerMinutes").value));
+        if (!isFinite(minutes) || minutes < 1) minutes = 15;
+        minutes = Math.min(720, Math.max(1, minutes));
+
+        customTimers.push({
+          id: makeId(),
+          label: label || "Timer",
+          minutes: minutes,
+          startedAt: Date.now(),
+          fired: false,
+          firedAt: null
+        });
+
+        $("customTimerLabel").value = "";
+        addAutoNote(activeSession(),
+          "⏱ Timer „" + (label || "Timer") + "“ gestartet (" + minutes + " min)");
+        save();
+        renderCustomTimers(Date.now());
+      }
+
+      function renderCustomTimers(now) {
+        var list = $("customTimersList");
+        if (!customTimers.length) {
+          list.innerHTML = '<div class="empty" style="padding:8px 0">Keine Timer aktiv.</div>';
+          return;
+        }
+
+        var html = "";
+        for (var i = 0; i < customTimers.length; i++) {
+          var t = customTimers[i];
+          var endsAt = t.startedAt + t.minutes * 60 * 1000;
+          var rest = endsAt - now;
+          var ringing = rest <= 0 && !t.fired;
+
+          if (ringing) {
+            if (!t.fired) {
+              t.fired = true;
+              t.firedAt = now;
+              addAutoNote(activeSession(),
+                "⏱ Timer „" + t.label + "“ abgelaufen");
+              save();
+            }
+          }
+
+          var restText = rest > 0
+            ? "läuft · noch " + fmt(rest) + " min" + (rest < 60000 ? "" : "")
+            : "abgelaufen (" + (t.firedAt ? agoLabel(now - t.firedAt) : "soeben") + ")";
+
+          html +=
+            '<div class="timer-row' + (rest <= 0 ? " ringing" : "") + '">' +
+              '<div>' +
+                '<span class="timer-name">⏱ ' + escapeHtml(t.label) + '</span>' +
+                ' <span class="timer-rest">' + restText + '</span>' +
+              '</div>' +
+              '<div class="timer-actions">' +
+                (rest <= 0
+                  ? '<button type="button" data-timer-ok="' + t.id + '">OK</button>'
+                  : '<button type="button" class="timer-stop" data-timer-stop="' + t.id + '">Stopp</button>') +
+              '</div>' +
+            '</div>';
+        }
+
+        list.innerHTML = html;
+
+        var okButtons = list.querySelectorAll("[data-timer-ok]");
+        for (var o = 0; o < okButtons.length; o++) {
+          okButtons[o].addEventListener("click", function () {
+            removeTimer(this.getAttribute("data-timer-ok"));
+          });
+        }
+        var stopButtons = list.querySelectorAll("[data-timer-stop]");
+        for (var p = 0; p < stopButtons.length; p++) {
+          stopButtons[p].addEventListener("click", function () {
+            if (!confirm("Diesen Timer beenden und entfernen?")) return;
+            removeTimer(this.getAttribute("data-timer-stop"));
+          });
+        }
+      }
+
+      function removeTimer(id) {
+        var kept = [];
+        for (var i = 0; i < customTimers.length; i++) {
+          if (customTimers[i].id !== id) kept.push(customTimers[i]);
+        }
+        customTimers = kept;
+        save();
+        renderCustomTimers(Date.now());
+      }
+
+      $("customTimerStart").addEventListener("click", startCustomTimer);
+      $("customTimerMinutes").addEventListener("keydown", function (event) {
+        if (event.key === "Enter") startCustomTimer();
+      });
+      $("customTimerLabel").addEventListener("keydown", function (event) {
+        if (event.key === "Enter") startCustomTimer();
+      });
+
+      /* ===================== v11: Export / Import ===================== */
+
+      $("exportData").addEventListener("click", function () {
+        try {
+          var payload = {
+            app: "wellen-tracker",
+            version: 2,
+            exportedAt: new Date().toISOString(),
+            sessions: sessions,
+            currentId: currentId,
+            theme: theme,
+            customTimers: customTimers
+          };
+          var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+          var url = URL.createObjectURL(blob);
+          var link = document.createElement("a");
+          link.href = url;
+          link.download = "wellen-tracker-backup-" +
+            new Date().toISOString().slice(0, 10) + ".json";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+        } catch (error) {
+          alert("Der Export ist fehlgeschlagen: " + error.message);
+        }
+      });
+
+      $("importData").addEventListener("click", function () {
+        $("importFile").click();
+      });
+
+      $("importFile").addEventListener("change", function (event) {
+        var file = event.target.files && event.target.files[0];
+        event.target.value = "";
+        if (!file) return;
+
+        var reader = new FileReader();
+        reader.onload = function () {
+          try {
+            var data = JSON.parse(reader.result);
+            if (!data || data.app !== "wellen-tracker" || !Array.isArray(data.sessions)) {
+              alert("Diese Datei ist keine gültige Wellen-Tracker-Sicherung.");
+              return;
+            }
+            if (!confirm(
+              "Die Sicherung (Stand " + (data.exportedAt || "unbekannt") + ") importieren?\n" +
+              "Die aktuellen Daten in diesem Browser werden dabei ersetzt."
+            )) return;
+
+            var imported = [];
+            for (var i = 0; i < data.sessions.length; i++) {
+              var clean = cleanSession(data.sessions[i]);
+              if (clean) imported.push(clean);
+            }
+            if (!imported.length) {
+              alert("Die Sicherung enthält keine verwertbaren Messungen.");
+              return;
+            }
+
+            sessions = imported;
+            currentId = typeof data.currentId === "string" ? data.currentId : null;
+            var found = false;
+            for (var m = 0; m < sessions.length; m++) {
+              if (sessions[m].id === currentId) { found = true; break; }
+            }
+            if (!found) currentId = sessions[sessions.length - 1].id;
+
+            theme = { mode: "manual", dark: false, start: "20:00", end: "07:00" };
+            loadTheme(data.theme);
+            customTimers = cleanTimers(data.customTimers);
+
+            selectedId = currentId;
+            viewRight = null;
+            viewSpan = 20 * 60 * 1000;
+            elapsedReversed = false;
+            $("reverseTime").classList.remove("active");
+
+            $("themeMode").value = theme.mode;
+            $("themeStart").value = theme.start;
+            $("themeEnd").value = theme.end;
+            $("themeWindowRow").hidden = theme.mode !== "window";
+            applyTheme(true);
+
+            save();
+            render();
+            window.scrollTo(0, 0);
+            alert("Sicherung erfolgreich importiert.");
+          } catch (error) {
+            alert("Der Import ist fehlgeschlagen: " + error.message);
+          }
+        };
+        reader.readAsText(file);
+      });
+
+      /* ===================== v11: Zeitstrahl umdrehen ===================== */
+
+      $("reverseTime").addEventListener("click", function () {
+        if (timeMode !== "elapsed") return;
+        elapsedReversed = !elapsedReversed;
+        this.classList.toggle("active", elapsedReversed);
+        drawGraph(Date.now());
+      });
+
+      /* ===================== Ereignisse ===================== */
+
+      $("toggle").addEventListener("click", function () {
+        /* Fall A: Alte (nicht aktive) Messung anzeigen → zur aktiven machen */
+        if (selectedId !== currentId) {
+          if (!confirm("Diese gespeicherte Messung zur aktiven Messung machen und hier eine neue Welle starten? Die bisher aktive Messung wird dabei beendet.")) {
+            return;
+          }
+
+          var now = Date.now();
+
+          var oldActive = activeSession();
+          if (oldActive && !oldActive.finished) {
+            closeOpenSegment(oldActive, now);
+            oldActive.finished = true;
+            oldActive.endedAt = now;
+          }
+
+          currentId = selectedId;
+          var session = selectedSession();
+          session.finished = false;
+          session.endedAt = null;
+          session.segments.push({ type: "wave", start: now, end: null });
+
+          viewRight = null;
+          save();
+          render();
+          return;
+        }
+
+        /* Fall B: Normales Verhalten */
+        var session2 = activeSession();
+        if (!session2) return;
+
+        var now2 = Date.now();
+        var active = findLastMatch(session2.segments, function (s) { return s.end === null; });
+
+        if (!active) {
+          session2.finished = false;
+          session2.endedAt = null;
+          session2.segments.push({ type: "wave", start: now2, end: null });
+        } else if (active.type === "wave") {
+          active.end = now2;
+          session2.segments.push({ type: "pause", start: now2, end: null });
+        } else {
+          active.end = now2;
+          session2.segments.push({ type: "wave", start: now2, end: null });
+        }
+
+        viewRight = null;
+        save();
+        render();
+      });
+
+      $("averageWindow").addEventListener("change", render);
+      $("addWater").addEventListener("click", addWater);
+      $("addNote").addEventListener("click", addNote);
+      $("showWater").addEventListener("change", function () { drawGraph(Date.now()); });
+      $("showNotes").addEventListener("change", function () { drawGraph(Date.now()); });
+
+      $("modeElapsed").addEventListener("click", function () { setTimeMode("elapsed"); });
+      $("modeClock").addEventListener("click", function () { setTimeMode("clock"); });
+
+      $("zoomIn").addEventListener("click", function () { zoomBy(1 / 1.5); });
+      $("zoomOut").addEventListener("click", function () { zoomBy(1.5); });
+
+      $("resetView").addEventListener("click", function () {
+        var session = selectedSession();
+        var segments = session ? session.segments : [];
+        if (!segments.length) return;
+
+        var first = segments[0].start;
+        var end = session.finished && session.endedAt ? session.endedAt : Date.now();
+        viewSpan = Math.max(MIN_VIEW, Math.min(MAX_VIEW, end - first));
+        viewRight = null;
+        drawGraph(Date.now());
+      });
+
+      wrap.addEventListener("touchstart", function (event) {
+        if (event.touches.length === 2) {
+          var distance = Math.sqrt(
+            (event.touches[0].clientX - event.touches[1].clientX) * (event.touches[0].clientX - event.touches[1].clientX) +
+            (event.touches[0].clientY - event.touches[1].clientY) * (event.touches[0].clientY - event.touches[1].clientY)
+          );
+          gesture = { type: "pinch", distance: distance, span: viewSpan, center: lastCenter };
+          touchStart = null;
+        } else if (event.touches.length === 1) {
+          gesture = {
+            type: "pan",
+            x: event.touches[0].clientX,
+            right: lastRight,
+            minRight: lastFirst + lastVisibleSpan
+          };
+          touchStart = {
+            x: event.touches[0].clientX,
+            y: event.touches[0].clientY,
+            time: Date.now()
+          };
+        }
+      }, { passive: false });
+
+      wrap.addEventListener("touchmove", function (event) {
+        if (!gesture) return;
+        event.preventDefault();
+
+        if (event.touches.length === 2 && gesture.type === "pinch") {
+          var distance = Math.sqrt(
+            (event.touches[0].clientX - event.touches[1].clientX) * (event.touches[0].clientX - event.touches[1].clientX) +
+            (event.touches[0].clientY - event.touches[1].clientY) * (event.touches[0].clientY - event.touches[1].clientY)
+          );
+          var ratio = gesture.distance / Math.max(1, distance);
+          viewSpan = Math.max(MIN_VIEW, Math.min(MAX_VIEW, gesture.span * ratio));
+
+          if (lastDataEnd) {
+            var target = gesture.center + viewSpan / 2;
+            viewRight = target >= lastDataEnd ? null : target;
+          }
+
+          drawGraph(Date.now());
+        } else if (event.touches.length === 1 && gesture.type === "pan") {
+          var dx = event.touches[0].clientX - gesture.x;
+          var msPerPixel = viewSpan / Math.max(1, canvas.clientWidth);
+          viewRight = Math.max(gesture.minRight, gesture.right - dx * msPerPixel);
+          drawGraph(Date.now());
+        }
+      }, { passive: false });
+
+      wrap.addEventListener("touchend", function (event) {
+        if (gesture && gesture.type === "pan" && touchStart && event.changedTouches.length === 1) {
+          var dx = event.changedTouches[0].clientX - touchStart.x;
+          var dy = event.changedTouches[0].clientY - touchStart.y;
+          var moved = Math.sqrt(dx * dx + dy * dy);
+          var elapsed = Date.now() - touchStart.time;
+
+          if (moved < 14 && elapsed < 600) {
+            handleTap(event.changedTouches[0].clientX, event.changedTouches[0].clientY);
+            event.preventDefault();
+          }
+        }
+
+        gesture = null;
+        touchStart = null;
+      }, { passive: false });
+
+      wrap.addEventListener("touchcancel", function () {
+        gesture = null;
+        touchStart = null;
+      });
+
+      wrap.addEventListener("click", function (event) {
+        handleTap(event.clientX, event.clientY);
+      });
+
+      $("dialogClose").addEventListener("click", function () {
+        $("detailDialog").close();
+      });
+
+      $("detailDialog").addEventListener("click", function (event) {
+        if (event.target === $("detailDialog")) $("detailDialog").close();
+      });
+
+      var helpDialog = $("helpDialog");
+      $("helpButton").addEventListener("click", function () { helpDialog.showModal(); });
+      $("helpClose").addEventListener("click", function () { helpDialog.close(); });
+      helpDialog.addEventListener("click", function (event) {
+        if (event.target === helpDialog) helpDialog.close();
+      });
+
+      $("finishSession").addEventListener("click", function () {
+        var session = activeSession();
+        if (!session || selectedId !== currentId || session.finished) return;
+
+        if (!confirm("Die aktuelle Messung beenden? Sie bleibt in der Historie gespeichert. Per „Welle starten“ kann sie später fortgesetzt werden.")) return;
+
+        var now = Date.now();
+        closeOpenSegment(session, now);
+        session.finished = true;
+        session.endedAt = now;
+        save();
+        render();
+      });
+
+      $("newSession").addEventListener("click", function () {
+        if (!confirm("Eine neue Messung starten? Die bisherige Messung wird gespeichert und bleibt in der Historie erhalten.")) {
+          return;
+        }
+
+        var oldSession = activeSession();
+        if (oldSession && !oldSession.finished) {
+          var now = Date.now();
+          closeOpenSegment(oldSession, now);
+          oldSession.finished = true;
+          oldSession.endedAt = now;
+        }
+
+        var fresh = makeSession();
+        sessions.push(fresh);
+        currentId = fresh.id;
+        selectedId = fresh.id;
+        viewRight = null;
+        viewSpan = 20 * 60 * 1000;
+        save();
+        render();
+        window.scrollTo(0, 0);
+      });
+
+      $("returnCurrent").addEventListener("click", function () {
+        selectedId = currentId;
+        viewRight = null;
+        render();
+      });
+
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden") save();
+      });
+      window.addEventListener("pagehide", save);
+      window.addEventListener("beforeunload", save);
+
+      window.addEventListener("resize", resizeCanvas);
+
+      load();
+      applyTheme(false);
+      resizeCanvas();
+      render();
+
+      window.setInterval(render, 500);
+    })();
+  </script>
+</body>
+</html>
 
