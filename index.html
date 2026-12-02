@@ -1783,12 +1783,17 @@
         drawGraph(now);
       }
 
+      
       function setTimeMode(mode) {
         timeMode = mode;
         $("modeElapsed").classList.toggle("active", mode === "elapsed");
         $("modeClock").classList.toggle("active", mode === "clock");
         $("reverseTime").disabled = (mode !== "elapsed");
         $("reverseTime").classList.toggle("active", elapsedReversed && mode === "elapsed");
+
+        /* v11.1: Bei umgedrehtem Zeitstrahl heißt der Modus "vor" statt "Seit Start" */
+        $("modeElapsed").textContent = (mode === "elapsed" && elapsedReversed) ? "Vor" : "Seit Start";
+
         drawGraph(Date.now());
       }
 
@@ -1980,6 +1985,7 @@
             viewRight = null;
             viewSpan = 20 * 60 * 1000;
             elapsedReversed = false;
+            $("modeElapsed").textContent = "Seit Start";
             $("reverseTime").classList.remove("active");
 
             $("themeMode").value = theme.mode;
@@ -2005,6 +2011,7 @@
         if (timeMode !== "elapsed") return;
         elapsedReversed = !elapsedReversed;
         this.classList.toggle("active", elapsedReversed);
+        $("modeElapsed").textContent = elapsedReversed ? "Vor" : "Seit Start";
         drawGraph(Date.now());
       });
 
