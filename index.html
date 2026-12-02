@@ -1616,7 +1616,12 @@
           if (reversedAxis) {
             /* v11.1: Nur die Beschriftung dreht sich – Bezug ist immer
                der Jetzt-Moment, auch wenn die Achse verschoben wurde. */
-            ctx.fillText(axisLabel("elapsed", now - time, 0), gx, 155);
+            var rest = now - time;
+            if (rest < 1500) {
+              ctx.fillText("jetzt", gx, 155);
+            } else {
+              ctx.fillText(axisLabel("elapsed", rest, 0), gx, 155);
+            }
           } else {
             ctx.fillText(axisLabel(timeMode, time - first, time), gx, 155);
           }
