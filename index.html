@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-  <meta name="theme-color" content="#f6eee7" id="metaThemeColor">
+  <meta name="theme-color" content="#1c1714" id="metaThemeColor">
   <title>Wellen-Tracker</title>
   <!--
     ============================================================
@@ -52,6 +52,22 @@
       background: var(--bg); color: var(--ink);
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     }
+
+      <script>
+    /* Dunkel als Default, gespeicherte Einstellung wird später übernommen */
+    try {
+      var saved = JSON.parse(localStorage.getItem("wellen-tracker-sessions-v2") || "null");
+      var dark = saved && saved.theme
+        ? (saved.theme.mode === "manual" ? !!saved.theme.dark
+          : saved.theme.mode === "window" ? false /* hier ggf. Zeitfenster prüfen */
+          : window.matchMedia("(prefers-color-scheme: dark)").matches)
+        : true; /* kein Speicherstand → dunkel */
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    } catch (e) {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+  </script>
+        
 
     body, .card, button, select, textarea, dialog, .wave-row, .history-row,
     .graph-wrap, .stat, .avg, .small-button, .help-head, .help-close,
@@ -651,7 +667,7 @@
       var hitTargets = [];
       var touchStart = null;
 
-      var theme = { mode: "os", dark: false, start: "20:00", end: "07:00" };
+      var theme = { mode: "os", dark: true, start: "20:00", end: "07:00" };
 
       /* v11: Benutzerdefinierte Timer mit Stichwort */
       var customTimers = [];   /* { id, label, minutes, startedAt, fired, firedAt } */
