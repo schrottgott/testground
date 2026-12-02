@@ -902,6 +902,12 @@
           .split(">").join("&gt;");
       }
 
+            /* v11.1: Automatische Timer-Notizen in der aktiven Messung */
+      function addAutoNote(session, text) {
+        if (!session || session.finished) return;
+        session.events.push({ type: "note", at: Date.now(), text: text });
+      }
+
       /* ===================== Theme ===================== */
 
       var LIGHT_THEME_COLOR = "#f6eee7";
@@ -1588,11 +1594,6 @@
         var barH = 38;
 
         function mapX(time) {
-          if (reversedAxis) {
-            /* Spiegelung an der Achsenmitte */
-            var normal = padL + ((time - left) / actualSpan) * chartW;
-            return (w - normal) + 0; /* gespiegelt über gesamte Breite */
-          }
           return padL + ((time - left) / actualSpan) * chartW;
         }
 
@@ -1610,11 +1611,15 @@
           ctx.lineTo(gx, 132);
           ctx.stroke();
 
-          /* Bei umgedrehter Achse gehört zum Gitterstrich d die gespiegelte Zeit */
-          var time = reversedAxis
-            ? right - actualSpan * d / divisions
-            : left + actualSpan * d / divisions;
-          ctx.fillText(axisLabel(timeMode, time - first, time), gx, 155);
+          /* Bei umgedrehter Achse  */
+          var time = left + actualSpan * d / divisions;
+          if (reversedAxis) {
+            /* v11.1: Nur die Beschriftung dreht sich – Bezug ist immer
+               der Jetzt-Moment, auch wenn die Achse verschoben wurde. */
+            ctx.fillText(axisLabel("elapsed", now - time, 0), gx, 155);
+          } else {
+            ctx.fillText(axisLabel(timeMode, time - first, time), gx, 155);
+          }
         }
 
         ctx.fillStyle = tc.track;
@@ -1705,7 +1710,7 @@
         ctx.font = "11px system-ui, sans-serif";
         ctx.textAlign = "left";
         var modeText = timeMode === "clock" ? "Uhrzeit" : "Zeit seit erster Welle";
-        if (reversedAxis) modeText += " · umgedreht (Start rechts)";
+        if (reversedAxis) modeText += " · seither verstrichene Zeit";
         ctx.fillText(modeText, padL, 177);
       }
 
@@ -1811,6 +1816,8 @@
         });
 
         $("customTimerLabel").value = "";
+        addAutoNote(activeSession(),
+          "⏱ Timer „" + (label || "Timer") + "“ gestartet (" + minutes + " min)");
         save();
         renderCustomTimers(Date.now());
       }
@@ -1833,6 +1840,8 @@
             if (!t.fired) {
               t.fired = true;
               t.firedAt = now;
+              addAutoNote(activeSession(),
+                "⏱ Timer „" + t.label + "“ abgelaufen");
               save();
             }
           }
