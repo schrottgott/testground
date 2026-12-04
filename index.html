@@ -2112,19 +2112,6 @@
         }
       }
 
-        box.hidden = false;
-        box.classList.remove("rem-fired");
-        const restMs = next.at - now;
-        if (reminder.mode === "fixed") {
-          box.textContent = "🔔 Nächste Erinnerung: " + next.label +
-            " (in " + fmtDurationLong(restMs) + ")";
-        } else if (reminder.mode === "interval") {
-          box.textContent = "🔔 Nächste Erinnerung in " + fmtDurationLong(restMs);
-        } else {
-          box.textContent = "🔔 Manueller Countdown: " + fmtDurationLong(restMs);
-        }
-      }
-
       $("reminderBanner").addEventListener("click", event => {
         if (event.target.closest("[data-banner-stop]")) {
           event.stopPropagation();
