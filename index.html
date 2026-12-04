@@ -2239,8 +2239,16 @@
         return finished.length ? finished[finished.length - 1] : null;
       }
 
-      $("lastFeed").addEventListener("click", () => {
-        promptNote(lastFinishedEntry(activeSeries()));
+      $("lastFeed").addEventListener("click", event => {
+        const last = lastFinishedEntry(activeSeries());
+        if (!last) return;
+        // ✎-Button ändert Zeiten/Seite; Klick auf die Box selbst öffnet die Notiz
+        if (event.target.closest("[data-last-edit]")) {
+          event.stopPropagation();
+          promptEditEntry(last);
+          return;
+        }
+        promptNote(last);
       });
 
       function renderLastFeed(now) {
@@ -2256,6 +2264,9 @@
           ${dayLabel(last.end)} · ${timeOfDay(last.end)} Uhr<br>
           Dauer: ${fmt(last.end - last.start)} <span style="opacity:.75">(${agoText(last.end, now)})</span>
           ${last.note ? `<div class="feed-note">📝 ${escapeHtml(last.note)}</div>` : `<div style="opacity:.7;font-size:.78rem;margin-top:4px">Antippen für Notiz</div>`}
+          <div style="margin-top:8px">
+            <button class="banner-stop" type="button" data-last-edit style="background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.4);color:inherit">✎ Zeiten/Seite ändern</button>
+          </div>
         `;
       }
 
@@ -2491,6 +2502,14 @@
         const entry = entries(session).find(e => e.start === data.start && e.side === data.side);
         openDetail = { ...data };
 
+        // v26: geänderte Einträge zeigen ihre ursprünglichen Werte
+        const origLine = entry && entry.origStart !== undefined
+          ? `<div style="margin-top:6px;font-size:.78rem;opacity:.85">Ursprung: ` +
+            `${dayLabel(entry.origStart)} ${timeOfDay(entry.origStart)} – ` +
+            `${entry.origEnd !== null ? timeOfDay(entry.origEnd) + " Uhr" : "offen"} · ` +
+            `${entry.origSide === "left" ? "links" : "rechts"}</div>`
+          : "";
+
         $("tapDetailHost").innerHTML = `
           <div class="tap-detail ${data.side === "left" ? "side-left" : "side-right"}">
             <button class="tap-close" type="button" aria-label="Schließen">×</button>
@@ -2498,13 +2517,25 @@
             <div>${dayLabel(data.start)} · ${timeOfDay(data.start)} Uhr</div>
             <div>Dauer: ${fmt((data.end ?? now) - data.start)}</div>
             <div>${agoText(data.start, now)}</div>
+            ${origLine}
             ${entry && entry.note ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.35);font-style:italic">📝 ${escapeHtml(entry.note)}</div>` : ""}
+            ${entry && entry.end !== null && isCurrentView()
+              ? `<button class="banner-stop" type="button" data-tap-edit style="margin-top:8px">✎ Ändern</button>`
+              : ""}
           </div>
         `;
         $("tapDetailHost").querySelector(".tap-close").addEventListener("click", event => {
           event.stopPropagation();
           hideTapDetail();
         });
+        const editBtn = $("tapDetailHost").querySelector("[data-tap-edit]");
+        if (editBtn) {
+          editBtn.addEventListener("click", event => {
+            event.stopPropagation();
+            hideTapDetail();
+            promptEditEntry(entry);
+          });
+        }
       }
 
       function findTargetAt(clientX, clientY) {
