@@ -7,30 +7,18 @@
   <title>Still-Tracker</title>
   <!--
     ============================================================
-    Still-Tracker · Version 26 (Bearbeiten, Vollbild, Alarm-Stopp)
-    Datum: 03.12.2026
-    Neu in v26 (aufbauend auf v25):
-    - Stillzeiten im Nachhinein änderbar: Start, Ende und Seite
-      können über den neuen „Ändern"-Button korrigiert werden.
-      Die ursprünglichen Werte werden als „Ursprung" gespeichert
-      und angezeigt (auch im Zeitstrahl-Detail und in Sicherungen).
-    - Vollbild-Button oben neben dem Hell/Dunkel-Button: ein
-      Tipp wechselt ins Vollbild, ein weiterer zurück
-      (nur wo der Browser Vollbild unterstützt, z. B. nicht
-      iOS Safari).
-    - Laufende Erinnerung ohne Nebenwirkung abbrechen: Im
-      Erinnerungs-Banner gibt es jetzt einen „✕"-Button, der
-      Alarm stoppt bzw. den Countdown abbricht, OHNE dabei
-      eine Stillzeit zu starten oder etwas anderes auszulösen.
-    - Versionshinweis: Nach einem Update zeigt der Tracker
-      beim ersten Start, was neu ist.
-    Neu in v25: Akkuwarnung im Wach-Modus; eigener Ton läuft
-      ganz durch, bevor er neu startet; Lautstärke regelt die
-      laufende Wiedergabe live.
-    Neu in v24: Berührung im abgedunkelten Zustand löst keine
-      Taste mehr aus; Wischen hellt auf; manueller Countdown
-      oben; Vollbild beim Start von Stillzeit/Countdown;
-      FIX Ton-Test-Autostopp.
+    Still-Tracker · Version 24 (Wach-Modus überarbeitet)
+    Datum: 16.11.2026
+    Neu in v24 (aufbauend auf v23):
+    - FIX: Berührung im abgedunkelten Zustand löst garantiert
+      keine Taste mehr aus – auch der Nach-Klick derselben
+      Geste wird verworfen (Grund für das alte Problem)
+    - Wischen/Scrollen hellt die Seite auf und zählt als Aktivität
+    - Manueller Countdown: Minutenfeld + Start-Button oben im
+      Hauptbereich (neben dem Erinnerungs-Banner)
+    - Vollbild beim Start von Stillzeit/Countdown im Wach-Modus
+      (Android Chrome/Firefox; iOS Safari unterstützt das nicht)
+    - FIX: Tippfehler im Ton-Test-Autostopp behoben
     Speicherschlüssel unverändert: still-tracker-data-v3
     ============================================================
   -->
@@ -139,9 +127,6 @@
       font-size: 1.15rem;
       line-height: 1;
     }
-
-    /* v26: Vollbild-Button links neben dem Themé-Button */
-    #fsQuick { right: 56px; }
 
     .card {
       padding: 20px;
@@ -276,20 +261,6 @@
       to { filter: brightness(1.25); }
     }
 
-    /* v26: Abbrechen-Button im Banner */
-    .banner-stop {
-      min-height: 34px;
-      margin-top: 6px;
-      padding: 3px 12px;
-      border: 1px solid var(--rem-border);
-      border-radius: 9px;
-      background: var(--btn-bg);
-      color: var(--rem-ink);
-      font-size: .82rem;
-      font-weight: 650;
-      display: inline-block;
-    }
-
     /* v24: Manuelle-Countdown-Leiste oben im Hauptbereich */
     #remManualBar {
       margin-top: 10px;
@@ -314,7 +285,7 @@
     }
 
     #remManualBar[hidden] { display: none !important; }
-
+    
     .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .stat { padding: 11px 6px; border-radius: 13px; }
     .stat.stat-left { background: var(--left-bg); border: 1px solid var(--left-border); }
@@ -417,12 +388,10 @@
     .feed-title { font-weight: 650; }
     .feed-detail { margin-top: 3px; color: var(--muted); font-size: .82rem; }
     .feed-detail.feed-note { color: var(--ink); font-style: italic; overflow-wrap: anywhere; }
-    /* v26: Anzeige der ursprünglichen Werte bearbeiteter Einträge */
-    .feed-detail.feed-orig { font-size: .76rem; opacity: .85; }
 
-    .row-buttons { display: flex; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
+    .row-buttons { display: flex; gap: 6px; flex: 0 0 auto; }
 
-    .delete-button, .history-button, .note-button, .edit-button {
+    .delete-button, .history-button, .note-button {
       flex: 0 0 auto;
       min-height: 38px;
       padding: 6px 10px;
@@ -434,7 +403,6 @@
     }
 
     .note-button { border-color: var(--accent); }
-    .edit-button { border-color: var(--accent); }
 
     .empty { padding: 12px 0; color: var(--muted); text-align: center; font-size: .9rem; }
     .note { margin: 18px 2px 0; color: var(--muted); font-size: .79rem; line-height: 1.5; }
@@ -571,6 +539,27 @@
       cursor: pointer;
     }
 
+    /* v26: Vollbild-Button links neben dem Themé-Button */
+    #fsQuick { right: 56px; }
+
+    /* v26: Abbrechen-Button im Banner */
+    .banner-stop {
+      min-height: 34px;
+      margin-top: 6px;
+      padding: 3px 12px;
+      border: 1px solid var(--rem-border);
+      border-radius: 9px;
+      background: var(--btn-bg);
+      color: var(--rem-ink);
+      font-size: .82rem;
+      font-weight: 650;
+      display: inline-block;
+    }
+
+    .edit-button { border-color: var(--accent); }
+    .row-buttons { flex-wrap: wrap; justify-content: flex-end; }
+    .feed-detail.feed-orig { font-size: .76rem; opacity: .85; }
+	
     @media (max-width: 360px) {
       main { padding-right: 12px; padding-left: 12px; }
       .card { padding: 16px 13px; }
@@ -729,7 +718,7 @@
               <p>Status</p>
               <button class="small-action" id="remManualStart" type="button">Countdown starten</button>
             </div>
-            <p class="rem-inline-note">Der Countdown läuft einmalig ab dem Start; danach steht er wieder auf „Bereit“ und kann neu gestartet werden. Läuft er, kannst du ihn im Banner oben per „✕“ abbrechen.</p>
+            <p class="rem-inline-note">Der Countdown läuft einmalig ab dem Start; danach steht er wieder auf „Bereit“ und kann neu gestartet werden.</p>
           </div>
 
           <div class="settings-block">
@@ -876,18 +865,10 @@
         <li><strong>Nachträglich:</strong> Jede Stillzeit in der Liste unten hat einen „Notiz“-Button. Leeres Feld + OK entfernt die Notiz wieder.</li>
       </ul>
 
-      <h4>Nachträgliches Ändern (v26)</h4>
-      <ul>
-        <li><strong>Ändern-Button:</strong> Jede beendete Stillzeit in der Liste hat einen „Ändern“-Button. Damit lassen sich Startzeit, Endzeit und Seite korrigieren – z. B. wenn du vergessen hast, rechtzeitig zu drücken.</li>
-        <li><strong>Eingabeformat:</strong> „2026-12-03 07:15“ (Datum + Uhrzeit) oder nur „07:15“ (Datum bleibt wie bisher). „Abbrechen“ ändert nichts.</li>
-        <li><strong>Ursprung bleibt erhalten:</strong> Die ursprünglichen Werte werden als „Ursprung“ gespeichert und unter dem Eintrag angezeigt – auch im Zeitstrahl-Detail und in Sicherungen. Bei mehrfacher Änderung bleibt das allererste Original erhalten.</li>
-      </ul>
-
       <h4>Erinnerung</h4>
       <ul>
         <li><strong>Aktivieren:</strong> In den Einstellungen über „Erinnerung aktiv“ – erst dann erscheinen die Erinnerungsoptionen und der Hinweiskasten im Hauptbereich.</li>
         <li><strong>Alarm-Schleife:</strong> Wenn es klingelt, läuft der Ton so lange, bis du den Hinweiskasten antippst, eine neue Stillzeit startest oder die Seite wechselst.</li>
-        <li><strong>Ohne Nebenwirkung abbrechen (v26):</strong> Der „✕“-Button im Erinnerungs-Banner stoppt den Alarm bzw. bricht den Countdown ab, OHNE eine Stillzeit zu starten oder etwas anderes auszulösen.</li>
         <li><strong>Feste Uhrzeiten:</strong> Beliebig viele Uhrzeiten eintragen; zu jeder klingelt der Ton.</li>
         <li><strong>Fester Abstand:</strong> Getaktet ab dem Ende der letzten Stillzeit; jedes neue Stillen setzt den Timer neu. Optional auf einen Zeitrahmen (z. B. nachts) beschränkt.</li>
         <li><strong>Manueller Countdown:</strong> Minuten eingeben, „Countdown starten“ – läuft einmalig und steht danach auf „Bereit“.</li>
@@ -901,12 +882,6 @@
         <li><strong>Manuell:</strong> Umschalten über den Mond/Sonne-Button oben rechts oder unter Einstellungen.</li>
         <li><strong>Zeitfenster:</strong> Dunkel automatisch in einem Zeitraum, sonst hell.</li>
         <li><strong>Wie System/Browser:</strong> Folgt der Einstellung des Geräts.</li>
-      </ul>
-
-      <h4>Vollbild (v26)</h4>
-      <ul>
-        <li>Der ⛶-Button oben (neben dem Mond-Button) wechselt mit einem Tipp ins Vollbild und mit einem weiteren wieder zurück.</li>
-        <li>Funktioniert in Android Chrome/Firefox und am Desktop; iOS Safari erlaubt Webseiten kein echtes Vollbild – dort ist der Button ausgeblendet.</li>
       </ul>
 
       <h4>Zeitstrahl</h4>
@@ -924,12 +899,12 @@
       </ul>
 
       <h4>Sicherung</h4>
-      <p>Mit „Sicherung exportieren“ speicherst du alle Daten als JSON-Datei (Notizen, Ursprungs­werte bearbeiteter Einträge, Farbschema, Erinnerungseinstellungen und eigenen Klingelton eingeschlossen), mit „Sicherung importieren“ stellst du sie wieder her.</p>
+      <p>Mit „Sicherung exportieren“ speicherst du alle Daten als JSON-Datei (Notizen, Farbschema, Erinnerungseinstellungen und eigenen Klingelton eingeschlossen), mit „Sicherung importieren“ stellst du sie wieder her.</p>
       <h4>Verwandte Anwendung</h4>
       <p>Möchtest du auch die Wellen während der Geburt im Blick behalten? Dazu gibt es eine
       ähnliche Anwendung im gleichen Stil:
       <a href="https://schrottgott.github.io/wellentracker/" target="_blank" rel="noopener">Wellen-Tracker öffnen ↗</a></p>
-
+      
     </div>
   </dialog>
 
@@ -939,14 +914,12 @@
 
       const STORAGE_KEY = "still-tracker-data-v3";
       const LEGACY_KEYS = ["still-tracker-data-v2", "still-tracker-data-v1"];
-      const APP_VERSION = 26;                     // v26: für Versionshinweis
-      const VERSION_SEEN_KEY = "still-tracker-seen-version";
       const $ = id => document.getElementById(id);
       const HOUR = 60 * 60 * 1000;
       const REM_MAX_TONE_BYTES = 2 * 1024 * 1024; // Rohdaten-Grenze für eigenen Ton
       const DIM_DELAY_MS = 20000;                 // v23: Untätigkeit, bevor die Seite abdunkelt
-
-      /* ============ v26: Versionshinweis ============ */
+      const APP_VERSION = 26;
+      const VERSION_SEEN_KEY = "still-tracker-seen-version";
 
       function showVersionNotice() {
         try {
@@ -955,15 +928,15 @@
           if (seen !== null && Number(seen) < APP_VERSION) {
             alert(
               "Still-Tracker wurde aktualisiert (Version " + APP_VERSION + ").\n\n" +
-              "Neu in dieser Version:\n" +
-              "• Stillzeiten nachträglich ändern (Start, Ende, Seite) über den „Ändern“-Button – die ursprünglichen Werte bleiben als „Ursprung“ erhalten und werden angezeigt.\n" +
-              "• Vollbild-Button ⛶ oben neben dem Hell/Dunkel-Button: ein Tipp hinein, ein weiterer zurück.\n" +
-              "• Laufenden Alarm oder Countdown per „✕“-Button im Erinnerungs-Banner abbrechen – ohne eine andere Aktion auszulösen."
+              "Neu:\n" +
+              "• Stillzeiten nachträglich ändern (Start, Ende, Seite) über den „Ändern“-Button; die ursprünglichen Werte bleiben als „Ursprung“ erhalten.\n" +
+              "• Vollbild-Button ⛶ oben neben dem Hell/Dunkel-Button.\n" +
+              "• Alarm/Countdown per „✕“-Button im Erinnerungs-Banner ohne Nebenwirkung abbrechen."
             );
           }
-        } catch { /* Speicherprobleme: Hinweis einfach überspringen */ }
+        } catch { /* Speicherprobleme: Hinweis überspringen */ }
       }
-
+	  
       /* ============ Zustand ============ */
 
       let currentSide = "left";
@@ -1022,8 +995,7 @@
           (detail ? " (" + detail + ")" : "") +
           ". Dies kann im privaten/incognito Modus oder bei vollem Speicher passieren. " +
           "Neue Stillzeiten würden beim Schließen verloren gehen – bitte exportiere deine " +
-          "Daten über „Sicherung exportieren“ und nutze ggf. einen
-          "normalen (nicht privaten) Browsermodus.";
+          "Daten über „Sicherung exportieren“ und nutze ggf. einen normalen (nicht privaten) Browsermodus.";
       }
 
       function persistState() {
@@ -1143,18 +1115,15 @@
           .replaceAll("<", "&lt;")
           .replaceAll(">", "&gt;");
       }
-
+	  
       /* ============ v26: Einträge nachträglich ändern ============ */
 
-      // Zeitspanne als Eingabewert: "JJJJ-MM-TT HH:MM"
       function formatForInput(ts) {
         const d = new Date(ts);
         const p = n => String(n).padStart(2, "0");
         return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
       }
 
-      // Akzeptiert "JJJJ-MM-TT HH:MM" (oder mit T statt Leerzeichen)
-      // oder nur "HH:MM" – dann bleibt das Datum von baseTs bestehen.
       function parseDateTimeInput(text, baseTs) {
         const s = String(text || "").trim();
         let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})$/);
@@ -1171,7 +1140,6 @@
         return null;
       }
 
-      // Erste Änderung: Originalwerte sichern (bleiben dauerhaft erhalten)
       function markOriginalIfNeeded(entry) {
         if (entry.origStart === undefined) {
           entry.origStart = entry.start;
@@ -1185,45 +1153,37 @@
         const session = activeSeries();
         if (!session || !isCurrentView()) return;
 
-        const when = `${dayLabel(entry.start)} ${timeOfDay(entry.start)} Uhr`;
         const first = prompt(
-          `Stillzeit ändern (${when})\n\n` +
-          "Start (Format „JJJJ-MM-TT HH:MM“ oder nur „HH:MM“):",
+          "Start ändern („JJJJ-MM-TT HH:MM“ oder nur „HH:MM“):",
           formatForInput(entry.start)
         );
         if (first === null) return;
         const newStart = parseDateTimeInput(first, entry.start);
         if (newStart === null) {
-          alert("Start konnte nicht gelesen werden – bitte im Format „JJJJ-MM-TT HH:MM“ (oder nur „HH:MM“) eingeben.");
+          alert("Start nicht lesbar – Format: „JJJJ-MM-TT HH:MM“ oder „HH:MM“.");
           return;
         }
 
-        const second = prompt(
-          "Ende (gleiches Format; „JJJJ-MM-TT HH:MM“ oder nur „HH:MM“):",
-          formatForInput(entry.end)
-        );
+        const second = prompt("Ende ändern (gleiches Format):", formatForInput(entry.end));
         if (second === null) return;
         const newEnd = parseDateTimeInput(second, entry.end);
         if (newEnd === null) {
-          alert("Ende konnte nicht gelesen werden – bitte im Format „JJJJ-MM-TT HH:MM“ (oder nur „HH:MM“) eingeben.");
+          alert("Ende nicht lesbar – es wurde nichts geändert.");
           return;
         }
         if (newEnd <= newStart) {
-          alert("Das Ende muss nach dem Start liegen – es wurde nichts geändert.");
+          alert("Das Ende muss nach dem Start liegen – nichts geändert.");
           return;
         }
 
-        const third = prompt(
-          "Seite („L“/„links“ oder „R“/„rechts“):",
-          entry.side === "left" ? "L" : "R"
-        );
+        const third = prompt("Seite („L“ oder „R“):", entry.side === "left" ? "L" : "R");
         if (third === null) return;
         const t = third.trim().toLowerCase();
         let newSide = null;
         if (t === "l" || t === "links") newSide = "left";
         else if (t === "r" || t === "rechts") newSide = "right";
         if (!newSide) {
-          alert("Seite nicht erkannt („L“ oder „R“) – es wurde nichts geändert.");
+          alert("Seite nicht erkannt („L“/„R“) – nichts geändert.");
           return;
         }
 
@@ -1231,11 +1191,8 @@
         entry.start = newStart;
         entry.end = newEnd;
         entry.side = newSide;
-
-        // Reihenfolge wiederherstellen, damit Zeitstrahl & Listen stimmen
         session.entries.sort((a, b) => a.start - b.start);
-
-        lastFiredSlot = "";   // Intervall-Anker kann sich geändert haben
+        lastFiredSlot = "";
         scheduleSave();
         renderFeed(Date.now());
       }
@@ -1325,8 +1282,6 @@
 
       /* ============ Laden & Migration ============ */
 
-      // v26: Originale (origStart/origEnd/origSide) werden erhalten und
-      // beim Speichern/Laden mitgeführt; ältere Daten bleiben kompatibel.
       function sanitizeEntry(e) {
         if (!e || (e.side !== "left" && e.side !== "right")) return null;
         if (!Number.isFinite(e.start)) return null;
@@ -1459,7 +1414,7 @@
         [64, 0.0, 1.0], [64, 1.0, 1.0], [67, 2.0, 2.0],   // Gu-ten A-bend
         [67, 4.0, 1.0], [65, 5.0, 1.0], [64, 6.0, 2.0],   // gut' Nacht
         [62, 8.0, 1.0], [64, 9.0, 1.0], [65, 10.0, 2.0],  // mit Ro-sen
-        [64, 12.0, 1.0], [62, 13.0, 1.0], [60, 14.0, 3.0] // be-dacht
+        [64, 12.0, 1.0], [62, 13.0, 1.0], [60, 14.0, 3.0]  // be-dacht
       ];
 
       function midiToFreq(note) {
@@ -1544,7 +1499,7 @@
         if (alarmLoopTimer) { clearInterval(alarmLoopTimer); alarmLoopTimer = null; }
         if (reminder.tone === "custom" && reminder.customData) {
           // v25: eigener Ton läuft ganz durch – Neustart erst, wenn die
-          // Datei zu Ende ist (geprüft alle 3 s)
+          // Datei zu Ende ist (Geprüft alle 3 s)
           alarmLoopTimer = setInterval(() => {
             if (!alarmRinging) return;
             if (customAudio && !customAudio.paused && customAudio.duration &&
@@ -1697,7 +1652,7 @@
           document.documentElement.requestFullscreen().catch(() => {});
         }
       }
-
+	  
       // v26: Vollbild-Button neben dem Hell/Dunkel-Button
       const fsBtn = $("fsQuick");
 
@@ -1724,7 +1679,7 @@
       });
 
       document.addEventListener("fullscreenchange", fsUpdateBtn);
-
+	  
       function dimCheck(now) {
         if (!wakeActiveDimming() || document.visibilityState !== "visible") return;
         if (now - lastInteraction >= DIM_DELAY_MS && !alarmRinging) {
@@ -1931,7 +1886,12 @@
         });
       }
 
-      $("remEnabled").addEventListener("change", () => {
+      /* ================= ENDE TEIL 1 =================
+         Nächste erwartete Zeile in Teil 2:
+         $("remEnabled").addEventListener("change", ...
+      */
+
+           $("remEnabled").addEventListener("change", () => {
         reminder.enabled = $("remEnabled").checked;
         syncReminderUI();
         scheduleSave();
@@ -2116,7 +2076,6 @@
         if (alarmRinging) {
           box.hidden = false;
           box.classList.add("rem-fired");
-          // v26: zusätzlicher Abbrechen-Button OHNE Nebenwirkung
           box.innerHTML =
             '🔔 Erinnerung! Antippen zum Quittieren<br>' +
             '<button class="banner-stop" type="button" data-banner-stop>✕ Alarm abbrechen</button>';
@@ -2148,15 +2107,25 @@
         } else if (reminder.mode === "interval") {
           box.textContent = "🔔 Nächste Erinnerung in " + fmtDurationLong(restMs);
         } else {
-          // v26: laufender Countdown lässt sich per ✕ ohne Nebenwirkung abbrechen
           box.innerHTML = '🔔 Manueller Countdown: ' + fmtDurationLong(restMs) +
             '<br><button class="banner-stop" type="button" data-banner-stop>✕ Countdown abbrechen</button>';
         }
       }
 
+        box.hidden = false;
+        box.classList.remove("rem-fired");
+        const restMs = next.at - now;
+        if (reminder.mode === "fixed") {
+          box.textContent = "🔔 Nächste Erinnerung: " + next.label +
+            " (in " + fmtDurationLong(restMs) + ")";
+        } else if (reminder.mode === "interval") {
+          box.textContent = "🔔 Nächste Erinnerung in " + fmtDurationLong(restMs);
+        } else {
+          box.textContent = "🔔 Manueller Countdown: " + fmtDurationLong(restMs);
+        }
+      }
+
       $("reminderBanner").addEventListener("click", event => {
-        // v26: Abbrechen-Button stoppt Alarm/Countdown, OHNE
-        // eine Stillzeit zu starten oder etwas anderes auszulösen
         if (event.target.closest("[data-banner-stop]")) {
           event.stopPropagation();
           stopAlarm();
@@ -2535,14 +2504,6 @@
         const entry = entries(session).find(e => e.start === data.start && e.side === data.side);
         openDetail = { ...data };
 
-        // v26: geänderte Einträge zeigen ihre ursprünglichen Werte
-        const origLine = entry && entry.origStart !== undefined
-          ? `<div style="margin-top:6px;font-size:.78rem;opacity:.85">Ursprung: ` +
-            `${dayLabel(entry.origStart)} ${timeOfDay(entry.origStart)} – ` +
-            `${entry.origEnd !== null ? timeOfDay(entry.origEnd) + " Uhr" : "offen"} · ` +
-            `${entry.origSide === "left" ? "links" : "rechts"}</div>`
-          : "";
-
         $("tapDetailHost").innerHTML = `
           <div class="tap-detail ${data.side === "left" ? "side-left" : "side-right"}">
             <button class="tap-close" type="button" aria-label="Schließen">×</button>
@@ -2550,7 +2511,6 @@
             <div>${dayLabel(data.start)} · ${timeOfDay(data.start)} Uhr</div>
             <div>Dauer: ${fmt((data.end ?? now) - data.start)}</div>
             <div>${agoText(data.start, now)}</div>
-            ${origLine}
             ${entry && entry.note ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.35);font-style:italic">📝 ${escapeHtml(entry.note)}</div>` : ""}
           </div>
         `;
@@ -2563,7 +2523,7 @@
       function findTargetAt(clientX, clientY) {
         const rect = graph.getBoundingClientRect();
         const x = clientX - rect.left;
-		const y = clientY - rect.top;
+        const y = clientY - rect.top;
 
         let best = null;
         let bestDistance = Infinity;
@@ -2642,25 +2602,18 @@
           return;
         }
 
-        // v26: Originale bearbeiteter Einträge als eigene Zeile anzeigen
-        const origHtml = entry => entry.origStart !== undefined
-          ? `<div class="feed-detail feed-orig">Ursprung: ${dayLabel(entry.origStart)} · ` +
-            `${timeOfDay(entry.origStart)}–${entry.origEnd !== null ? timeOfDay(entry.origEnd) + " Uhr" : "offen"} · ` +
-            `${entry.origSide === "left" ? "links" : "rechts"}</div>`
-          : "";
-
         list.innerHTML = finished.slice(0, 100).map(entry => `
           <div class="feed-row ${entry.side === "left" ? "side-left" : "side-right"}">
             <div class="feed-info">
               <div class="feed-title"><span class="side-badge">${entry.side === "left" ? "L" : "R"}</span>${dayLabel(entry.start)} · ${timeOfDay(entry.start)} Uhr</div>
               <div class="feed-detail">Dauer: ${fmt(entry.end - entry.start)}</div>
-              ${origHtml(entry)}
+              ${entry.origStart !== undefined ? `<div class="feed-detail feed-orig">Ursprung: ${dayLabel(entry.origStart)} · ${timeOfDay(entry.origStart)}–${entry.origEnd !== null ? timeOfDay(entry.origEnd) + " Uhr" : "offen"} · ${entry.origSide === "left" ? "links" : "rechts"}</div>` : ""}
               ${entry.note ? `<div class="feed-detail feed-note">📝 ${escapeHtml(entry.note)}</div>` : ""}
             </div>
             ${isCurrentView()
               ? `<div class="row-buttons">
                    <button class="note-button" type="button" data-note="${entry.start}">Notiz</button>
-                   <button class="edit-button" type="button" data-edit="${entry.start}">Ändern</button>
+                   <button class="edit-button" type="button" data-edit="${entry.start}">Ändern</button>				   
                    <button class="delete-button" type="button" data-delete="${entry.start}">Löschen</button>
                  </div>`
               : ""}
@@ -2688,7 +2641,6 @@
             promptNote(entry);
           });
         });
-
         list.querySelectorAll("[data-edit]").forEach(button => {
           button.addEventListener("click", () => {
             const start = Number(button.dataset.edit);
@@ -2696,7 +2648,7 @@
             const entry = entries(session).find(e => e.start === start);
             promptEditEntry(entry);
           });
-        });
+        });		
       }
 
       function renderHistory() {
@@ -3029,12 +2981,11 @@
           setInterval(update, 60000);
         } catch { /* Battery API nicht verfügbar */ }
       }
-
       watchBattery();
-      showVersionNotice();       // v26: Hinweis nach Update
+      showVersionNotice();
       loadAll();
       applyTheme(false);
-      fsUpdateBtn();             // v26: Vollbild-Button sichtbar machen (falls unterstützt)
+      fsUpdateBtn();
       resizeGraph();
       renderFeed(Date.now());
       checkReminder(Date.now());
