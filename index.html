@@ -1007,7 +1007,8 @@
         try {
           const seen = localStorage.getItem(VERSION_SEEN_KEY);
           localStorage.setItem(VERSION_SEEN_KEY, String(APP_VERSION));
-          if (seen !== null && Number(seen) < APP_VERSION) {
+          // if (seen !== null && Number(seen) < APP_VERSION) {
+		  if (seen === null || Number(seen) < APP_VERSION) {		  
             alert(
 			  "• Wickeln dokumentieren und Notizen (mit änderbarem Titel) speichern.\n" +
               "Still-Tracker wurde aktualisiert (Version " + APP_VERSION + ").\n\n" +
