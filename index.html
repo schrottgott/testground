@@ -560,6 +560,35 @@
     .row-buttons { flex-wrap: wrap; justify-content: flex-end; }
     .feed-detail.feed-orig { font-size: .76rem; opacity: .85; }
 	
+    /* v28: Wickeln & Notizen */
+    #noteText {
+      width: 100%;
+      min-height: 58px;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--btn-bg);
+      color: var(--ink);
+      font: inherit;
+      resize: vertical;
+    }
+
+    .event-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .event-row { align-items: flex-start; }
+    .event-badge {
+      display: inline-block;
+      min-width: 22px;
+      padding: 1px 7px;
+      margin-right: 8px;
+      border-radius: 8px;
+      font-size: .74rem;
+      font-weight: 700;
+      background: var(--soft);
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }	
+
     @media (max-width: 360px) {
       main { padding-right: 12px; padding-left: 12px; }
       .card { padding: 16px 13px; }
@@ -769,6 +798,16 @@
       </details>
     </section>
 
+    <h2>Wickeln &amp; Notizen</h2>
+    <section class="card">
+      <div class="controls">
+        <button class="small-action" id="addWickeln" type="button" style="flex:1">🧷 Wickeln dokumentieren</button>
+      </div>
+      <textarea id="noteText" rows="2" placeholder="Notiz eintragen (z. B. Stillsituation, Befinden) …"></textarea>
+      <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
+      <div class="list" id="eventList"></div>
+    </section>
+
     <h2>Messreihen</h2>
     <section class="card">
       <details id="historyDetails">
@@ -918,7 +957,7 @@
       const HOUR = 60 * 60 * 1000;
       const REM_MAX_TONE_BYTES = 2 * 1024 * 1024; // Rohdaten-Grenze für eigenen Ton
       const DIM_DELAY_MS = 20000;                 // v23: Untätigkeit, bevor die Seite abdunkelt
-      const APP_VERSION = 26;
+      const APP_VERSION = 27;
       const VERSION_SEEN_KEY = "still-tracker-seen-version";
 
       function showVersionNotice() {
@@ -927,6 +966,7 @@
           localStorage.setItem(VERSION_SEEN_KEY, String(APP_VERSION));
           if (seen !== null && Number(seen) < APP_VERSION) {
             alert(
+			  "• Wickeln dokumentieren und Notizen (mit änderbarem Titel) speichern.\n" +
               "Still-Tracker wurde aktualisiert (Version " + APP_VERSION + ").\n\n" +
               "Neu:\n" +
               "• Stillzeiten nachträglich ändern (Start, Ende, Seite) über den „Ändern“-Button; die ursprünglichen Werte bleiben als „Ursprung“ erhalten.\n" +
@@ -1023,7 +1063,7 @@
       }
 
       function makeSeries() {
-        return { id: makeId(), startedAt: Date.now(), endedAt: null, finished: false, entries: [], view: null };
+        return { id: makeId(), startedAt: Date.now(), endedAt: null, finished: false, entries: [], events: [], view: null };
       }
 
       function activeSeries() { return series.find(s => s.id === currentId) || null; }
@@ -1307,7 +1347,13 @@
             endedAt: Number.isFinite(s.endedAt) ? s.endedAt : null,
             finished: Boolean(s.finished),
             view: s.view || null,
-            entries: (Array.isArray(s.entries) ? s.entries : []).map(sanitizeEntry).filter(Boolean)
+            entries: (Array.isArray(s.entries) ? s.entries : []).map(sanitizeEntry).filter(Boolean),
+			events: (Array.isArray(s.events) ? s.events : []).map(ev => ({
+              type: ev.type === "wickeln" ? "wickeln" : "note",
+              at: Number.isFinite(ev.at) ? ev.at : null,
+              text: typeof ev.text === "string" ? ev.text : "",
+              title: typeof ev.title === "string" ? ev.title : ""
+            })).filter(ev => ev.at !== null),
           }));
         let current = currentIdRaw;
         if (!sessions.some(s => s.id === current)) current = null;
@@ -2232,6 +2278,120 @@
         scheduleSave();
       });
 
+      /* ============ v28: Wickeln & Notizen (Special Events) ============ */
+
+      function eventsOf(session) { return session ? session.events || [] : []; }
+
+      function eventBlocked(session) {
+        return !session || !isCurrentView() || session.finished;
+      }
+
+      function addWickeln() {
+        const session = activeSeries();
+        if (eventBlocked(session)) return;
+        undim();
+        session.events.push({ type: "wickeln", at: Date.now(), text: "" });
+        scheduleSave();
+        renderFeed(Date.now());
+      }
+
+      function addNote() {
+        const session = activeSeries();
+        if (eventBlocked(session)) { $("noteText").value = ""; return; }
+        const text = $("noteText").value.trim();
+        if (!text) { $("noteText").focus(); return; }
+        undim();
+        session.events.push({ type: "note", at: Date.now(), text });
+        $("noteText").value = "";
+        scheduleSave();
+        renderEvents();
+        $("feedDetails").open = false;
+        $("eventList").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+
+      // Titel einer Notiz: gespeicherter Titel oder generisch "Notiz N"
+      function noteTitle(ev, session) {
+        if (ev.title) return ev.title;
+        const notes = eventsOf(session).filter(e => e.type === "note");
+        return "Notiz " + (notes.indexOf(ev) + 1);
+      }
+
+      function renameNote(ev) {
+        const session = activeSeries();
+        if (!session || !eventsOf(session).includes(ev)) return;
+        const input = prompt("Titel der Notiz (leer + OK = wieder „Notiz N“):", noteTitle(ev, session));
+        if (input === null) return;
+        ev.title = input.trim();
+        scheduleSave();
+        renderEvents();
+      }
+
+      function editNoteText(ev) {
+        const session = activeSeries();
+        if (!session || !eventsOf(session).includes(ev)) return;
+        const input = prompt("Text der Notiz:", ev.text || "");
+        if (input === null) return;
+        ev.text = input.trim();
+        scheduleSave();
+        renderEvents();
+      }
+
+      function deleteEvent(ev) {
+        const session = activeSeries();
+        if (!session || !eventsOf(session).includes(ev)) return;
+        const name = ev.type === "wickeln" ? "diesen Wickeln-Eintrag" : "diese Notiz";
+        if (!confirm(name.charAt(0).toUpperCase() + name.slice(1) + " löschen?")) return;
+        session.events = session.events.filter(e => e !== ev);
+        scheduleSave();
+        renderEvents();
+      }
+
+      function renderEvents() {
+        const host = $("eventList");
+        const session = selectedSeries();
+        const list = eventsOf(session).slice().sort((a, b) => b.at - a.at);
+        const blocked = eventBlocked(session);
+
+        if (!list.length) {
+          host.innerHTML = '<div class="empty">Noch keine Wickeln-Einträge oder Notizen.</div>';
+          return;
+        }
+
+        host.innerHTML = list.map(ev => {
+          const title = ev.type === "note" ? escapeHtml(noteTitle(ev, session))
+                                           : "Wickeln";
+          const buttons = blocked ? "" :
+            (ev.type === "note"
+              ? `<button class="note-button" type="button" data-ev-rename>Titel ändern</button>
+                 <button class="note-button" type="button" data-ev-edittext>Text ändern</button>`
+              : "") +
+            `<button class="delete-button" type="button" data-ev-delete>Löschen</button>`;
+          return `
+            <div class="feed-row event-row ${ev.type === "wickeln" ? "side-right" : ""}">
+              <div class="feed-info">
+                <div class="feed-title"><span class="event-badge">${ev.type === "wickeln" ? "W" : "N"}</span>${title}</div>
+                <div class="feed-detail">${dayLabel(ev.at)} · ${timeOfDay(ev.at)} Uhr · ${agoText(ev.at, Date.now())}</div>
+                ${ev.text ? `<div class="feed-detail feed-note" style="white-space:pre-wrap">📝 ${escapeHtml(ev.text)}</div>` : ""}
+              </div>
+              <div class="event-actions">${buttons}</div>
+            </div>
+          `;
+        }).join("");
+
+        // Referenzen über den sortierten Index herstellen
+        const sorted = eventsOf(session).slice().sort((a, b) => b.at - a.at);
+        const rows = host.querySelectorAll(".feed-row");
+        rows.forEach((row, i) => {
+          const ev = sorted[i];
+          row.querySelector("[data-ev-rename]")?.addEventListener("click", e => { e.stopPropagation(); renameNote(ev); });
+          row.querySelector("[data-ev-edittext]")?.addEventListener("click", e => { e.stopPropagation(); editNoteText(ev); });
+          row.querySelector("[data-ev-delete]")?.addEventListener("click", e => { e.stopPropagation(); deleteEvent(ev); });
+        });
+      }
+
+      $("addWickeln").addEventListener("click", addWickeln);
+      $("addNote").addEventListener("click", addNote);
+
       /* ============ Letzte Stillzeit ============ */
 
       function lastFinishedEntry(session) {
@@ -2957,6 +3117,7 @@
         renderStats(now);
         renderFeedList();
         renderHistory();
+        renderEvents();
         renderReminderBanner(now);
       }
 
