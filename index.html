@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-  <meta name="theme-color" content="#f6eee7" id="metaThemeColor">
+  <meta name="theme-color" content="#1c1714" id="metaThemeColor">
   <title>Still-Tracker</title>
   <!--
     ============================================================
@@ -598,6 +598,43 @@
       .stat strong { font-size: .88rem; }
     }
   </style>
+  
+  <script>
+    // Anti-Flash: Theme setzen, BEVOR die Seite gerendert wird
+    // (gleiche Technik wie im Wellen-Tracker)
+    (function () {
+      try {
+        var saved = JSON.parse(localStorage.getItem("still-tracker-data-v3") || "null");
+        var dark;
+        if (saved && saved.theme) {
+          if (saved.theme.mode === "manual") {
+            dark = !!saved.theme.dark;
+          } else if (saved.theme.mode === "window") {
+            // Zeitfenster prüfen (auch über Mitternacht hinaus, z. B. 20–7 Uhr)
+            var p = function (hhmm) {
+              var a = String(hhmm || "").split(":");
+              var h = parseInt(a[0], 10), m = parseInt(a[1], 10);
+              return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+            };
+            var s = p(saved.theme.start), e = p(saved.theme.end);
+            var now = new Date();
+            var cur = now.getHours() * 60 + now.getMinutes();
+            if (s === null || e === null || s === e) { dark = false; }
+            else if (s < e) { dark = cur >= s && cur < e; }
+            else { dark = cur >= s || cur < e; }
+          } else { // "os"
+            dark = window.matchMedia &&
+                   window.matchMedia("(prefers-color-scheme: dark)").matches;
+          }
+        } else {
+          dark = false;           // kein Speicherstand: hell als Default
+        }
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>  
 </head>
 <body>
   <div id="saveWarning" role="alert" style="display:none;margin:0;padding:12px 16px;background:#ffe1db;color:#8b1f0e;font-size:.85rem;line-height:1.5;border-bottom:2px solid #d95f49;"></div>
