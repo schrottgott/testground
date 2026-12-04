@@ -52,6 +52,7 @@
       --rem-bg: #eef3f8;
       --rem-border: #cfdcec;
       --rem-ink: #46647f;
+	  --marker: #7d9bb8;
     }
 
     html[data-theme="dark"] {
@@ -83,6 +84,7 @@
       --rem-bg: #24303c;
       --rem-border: #3c4d5e;
       --rem-ink: #a9c3da;
+      --marker: #8fb3d1;	  
     }
 
     * { box-sizing: border-box; }
@@ -659,9 +661,23 @@
         <button class="nav-button" id="zoomIn" type="button" aria-label="Hineinzoomen">+</button>
         <button class="nav-button" id="panBack" type="button">◀ zurück</button>
         <button class="nav-button" id="panForward" type="button">vor ▶</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.86rem;min-height:42px">
+          <input type="checkbox" id="showEvents" checked> Wickeln/Notizen einblenden
+        </label>		
       </div>
       <p class="graph-status" id="graphStatus"></p>
     </section>
+
+    <h2>Wickeln &amp; Notizen</h2>
+    <section class="card">
+      <div class="controls">
+        <button class="small-action" id="addWickeln" type="button" style="flex:1">🧷 Wickeln dokumentieren</button>
+      </div>
+      <textarea id="noteText" rows="2" placeholder="Notiz eintragen (z. B. Stillsituation, Befinden) …"></textarea>
+      <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
+      <div class="list" id="eventList"></div>
+    </section>
+	
     <h2>Statistik</h2>
     <section class="card">
       <div class="stats" id="statsBox"></div>
@@ -796,16 +812,6 @@
         <summary id="feedSummary">Einträge anzeigen</summary>
         <div class="list" id="feedList"></div>
       </details>
-    </section>
-
-    <h2>Wickeln &amp; Notizen</h2>
-    <section class="card">
-      <div class="controls">
-        <button class="small-action" id="addWickeln" type="button" style="flex:1">🧷 Wickeln dokumentieren</button>
-      </div>
-      <textarea id="noteText" rows="2" placeholder="Notiz eintragen (z. B. Stillsituation, Befinden) …"></textarea>
-      <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
-      <div class="list" id="eventList"></div>
     </section>
 
     <h2>Messreihen</h2>
@@ -1009,6 +1015,9 @@
 
       let tapTargets = [];
       let openDetail = null;
+      // v28: Events im Zeitstrahl
+      let showEvents = true;
+      let eventTapTargets = [];	  
 
       // Laufzeit (nicht exportiert)
       let lastFiredAt = 0;        // letzter Auslösung-Zeitpunkt (Anti-Doppelklingeln)
@@ -1047,6 +1056,7 @@
               zoom: zoomSpanHours,
               rightAgo: viewRight === null ? null : Date.now() - viewRight
             };
+            session.showEvents = showEvents;			
           }
           localStorage.setItem(STORAGE_KEY, JSON.stringify({
             currentSide, series, currentId, autoSwitch, theme, reminder
@@ -1075,6 +1085,8 @@
       }
 
       function applyViewState(session) {
+        showEvents = typeof session?.showEvents === "boolean" ? session.showEvents : true;
+        $("showEvents").checked = showEvents;	  
         const v = session?.view;
         if (v && Number.isFinite(v.span) && v.span > 0) {
           viewSpanHours = v.span;
@@ -2639,6 +2651,42 @@
             gctx.fillStyle = t.side === "left" ? tc.left : tc.right;
             fillRoundRect(gctx, t.x, t.y, t.w, t.h, 5);
           }
+		            // v28: Wickeln & Notizen als gestrichelte Marker
+          eventTapTargets = [];
+          if (showEvents) {
+            const evColor = getComputedStyle(document.documentElement)
+              .getPropertyValue("--marker").trim() || "#7d9bb8";
+            const evs = eventsOf(session).filter(ev => ev.at > left && ev.at < right);
+            for (const ev of evs) {
+              const x = mapX(ev.at);
+              if (x < padL || x > w - padR) continue;
+              const isW = ev.type === "wickeln";
+              const cy = isW ? padT + 10 : h - padB - 10;
+
+              gctx.save();
+              gctx.strokeStyle = evColor;
+              gctx.lineWidth = 1.5;
+              gctx.setLineDash([5, 4]);
+              gctx.beginPath();
+              gctx.moveTo(x, padT);
+              gctx.lineTo(x, h - padB);
+              gctx.stroke();
+              gctx.restore();
+
+              gctx.beginPath();
+              gctx.arc(x, cy, 9, 0, Math.PI * 2);
+              gctx.fillStyle = evColor;
+              gctx.fill();
+              gctx.fillStyle = "#ffffff";
+              gctx.font = "bold 10px system-ui, sans-serif";
+              gctx.textAlign = "center";
+              gctx.textBaseline = "middle";
+              gctx.fillText(isW ? "W" : "N", x, cy);
+              gctx.textBaseline = "alphabetic";
+
+              eventTapTargets.push({ ev, x, cy });
+            }
+          }
         } catch (error) {
           $("graphStatus").textContent = "Fehler im Zeitstrahl: " + error.message;
         }
@@ -2721,6 +2769,52 @@
         return best;
       }
 
+	  function findEventTargetAt(clientX, clientY) {
+        const rect = graph.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        let best = null;
+        let bestDist = Infinity;
+        for (const t of eventTapTargets) {
+          const d = Math.hypot(x - t.x, y - t.cy);
+          if (d <= 22 && d < bestDist) { best = t; bestDist = d; }
+        }
+        return best;
+      }
+
+      function showEventDetail(target, now) {
+        const ev = target.ev;
+        const session = selectedSeries();
+        openDetail = { event: ev };
+        const editable = !eventBlocked(session) && eventsOf(activeSeries())?.includes(ev);
+        const title = ev.type === "note" ? noteTitle(ev, session) : "Wickeln";
+
+        $("tapDetailHost").innerHTML = `
+          <div class="tap-detail" style="background:var(--rem-bg);color:var(--rem-ink)">
+            <button class="tap-close" type="button" aria-label="Schließen">×</button>
+            <div class="tap-title">${escapeHtml(title)}</div>
+            <div>${dayLabel(ev.at)} · ${timeOfDay(ev.at)} Uhr</div>
+            <div>${agoText(ev.at, now)}</div>
+            ${ev.text ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--rem-border);font-style:normal;white-space:pre-wrap">📝 ${escapeHtml(ev.text)}</div>` : ""}
+            ${editable ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+              ${ev.type === "note" ? `<button class="note-button" type="button" data-ed-rename>Titel ändern</button>
+              <button class="note-button" type="button" data-ed-text>Text ändern</button>` : ""}
+              <button class="delete-button" type="button" data-ed-del>Löschen</button>
+            </div>` : ""}
+          </div>
+        `;
+        $("tapDetailHost").querySelector(".tap-close").addEventListener("click", e => {
+          e.stopPropagation();
+          hideTapDetail();
+        });
+        const r = $("tapDetailHost").querySelector("[data-ed-rename]");
+        const tx = $("tapDetailHost").querySelector("[data-ed-text]");
+        const del = $("tapDetailHost").querySelector("[data-ed-del]");
+        if (r) r.addEventListener("click", e => { e.stopPropagation(); hideTapDetail(); renameNote(ev); });
+        if (tx) tx.addEventListener("click", e => { e.stopPropagation(); hideTapDetail(); editNoteText(ev); });
+        if (del) del.addEventListener("click", e => { e.stopPropagation(); hideTapDetail(); deleteEvent(ev); });
+      }
+
       graph.addEventListener("pointerdown", event => {
         pointerDown = { x: event.clientX, y: event.clientY, time: Date.now() };
       });
@@ -2734,6 +2828,10 @@
         const duration = Date.now() - start.time;
 
         if (moved > MOVE_TOLERANCE || duration > MAX_POINTER_MS) return;
+
+        // v28: zuerst Event-Marker prüfen, dann Stillzeit-Balken
+        const evHit = findEventTargetAt(event.clientX, event.clientY);
+        if (evHit) { showEventDetail(evHit, Date.now()); return; }
 
         const hit = findTargetAt(event.clientX, event.clientY);
         if (hit) showTapDetail(hit, Date.now());
@@ -2922,6 +3020,7 @@
       document.querySelectorAll(".span-button").forEach(button => {
         button.addEventListener("click", () => {
           document.querySelectorAll(".span-button").forEach(b => b.classList.remove("active"));
+		  
           button.classList.add("active");
           viewSpanHours = Number(button.dataset.span);
           zoomSpanHours = null;
@@ -2929,6 +3028,12 @@
           drawTimeline(Date.now());
           scheduleSave();
         });
+      });
+
+      $("showEvents").addEventListener("change", () => {
+        showEvents = $("showEvents").checked;
+        scheduleSave();
+        drawTimeline(Date.now());
       });
 
       function zoomBy(factor) {
