@@ -1015,7 +1015,7 @@
       const HOUR = 60 * 60 * 1000;
       const REM_MAX_TONE_BYTES = 2 * 1024 * 1024; // Rohdaten-Grenze für eigenen Ton
       const DIM_DELAY_MS = 20000;                 // v23: Untätigkeit, bevor die Seite abdunkelt
-      const APP_VERSION = 27;
+      const APP_VERSION = 28;
       const VERSION_SEEN_KEY = "still-tracker-seen-version";
 
       function showVersionNotice() {
@@ -1025,6 +1025,7 @@
           // if (seen !== null && Number(seen) < APP_VERSION) {
 		  if (seen === null || Number(seen) < APP_VERSION) {		  
             alert(
+			  "• Die Topleiste ist nun fixiert und es gibt einen Simple Mode.\n" +
 			  "• Wickeln dokumentieren und Notizen (mit änderbarem Titel) speichern.\n" +
               "Still-Tracker wurde aktualisiert (Version " + APP_VERSION + ").\n\n" +
               "Neu:\n" +
@@ -2453,8 +2454,8 @@
                                            : "Wickeln";
           const buttons = blocked ? "" :
             (ev.type === "note"
-			    `<button class="edit-button" type="button" data-ev-edittime>Zeit ändern</button>` +
-              ? `<button class="note-button" type="button" data-ev-rename>Titel ändern</button>
+              ? `<button class="edit-button" type="button" data-ev-edittime>Zeit ändern</button>` +
+                `<button class="note-button" type="button" data-ev-rename>Titel ändern</button>
                  <button class="note-button" type="button" data-ev-edittext>Text ändern</button>`
               : "") +
             `<button class="delete-button" type="button" data-ev-delete>Löschen</button>`;
@@ -2476,11 +2477,14 @@
         const rows = host.querySelectorAll(".feed-row");
         rows.forEach((row, i) => {
           const ev = sorted[i];
-          row.querySelector("[data-ev-rename]")?.addEventListener("click", e => { e.stopPropagation(); renameNote(ev); });
-          row.querySelector("[data-ev-edittext]")?.addEventListener("click", e => { e.stopPropagation(); editNoteText(ev); });
-          row.querySelector("[data-ev-delete]")?.addEventListener("click", e => { e.stopPropagation(); deleteEvent(ev);
-          row.querySelector("[data-ev-edittime]")?.addEventListener("click", e => { e.stopPropagation(); promptEditEventTime(ev); });		  
-		  });
+          const rb = row.querySelector("[data-ev-rename]");
+          if (rb) rb.addEventListener("click", e => { e.stopPropagation(); renameNote(ev); });
+          const tb = row.querySelector("[data-ev-edittext]");
+          if (tb) tb.addEventListener("click", e => { e.stopPropagation(); editNoteText(ev); });
+          const eb = row.querySelector("[data-ev-edittime]");
+          if (eb) eb.addEventListener("click", e => { e.stopPropagation(); promptEditEventTime(ev); });
+          const db = row.querySelector("[data-ev-delete]");
+          if (db) db.addEventListener("click", e => { e.stopPropagation(); deleteEvent(ev); });
         });
       }
 
@@ -2871,7 +2875,8 @@
         const ev = target.ev;
         const session = selectedSeries();
         openDetail = { event: ev };
-        const editable = !eventBlocked(session) && eventsOf(activeSeries())?.includes(ev);
+        const evs = eventsOf(activeSeries());
+        const editable = !eventBlocked(session) && evs && evs.includes(ev);
         const title = ev.type === "note" ? noteTitle(ev, session) : "Wickeln";
 
         $("tapDetailHost").innerHTML = `
@@ -2882,9 +2887,11 @@
             <div>${agoText(ev.at, now)}</div>
             ${ev.text ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--rem-border);font-style:normal;white-space:pre-wrap">📝 ${escapeHtml(ev.text)}</div>` : ""}
             ${editable ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-              ${ev.type === "note" ? `<button class="note-button" type="button" data-ed-rename>Titel ändern</button>
-              <button class="note-button" type="button" data-ed-text>Text ändern</button>` : ""}
-              `<button class="edit-button" type="button" data-ed-time>Zeit ändern</button>` +			  
+              ${(ev.type === "note"
+                ? `<button class="note-button" type="button" data-ed-rename>Titel ändern</button>
+                   <button class="note-button" type="button" data-ed-text>Text ändern</button>`
+                : "") +
+              `<button class="edit-button" type="button" data-ed-time>Zeit ändern</button>`}
               <button class="delete-button" type="button" data-ed-del>Löschen</button>
             </div>` : ""}
           </div>
