@@ -307,7 +307,7 @@
       cursor: pointer;
     }
 
-    canvas { display: block; width: 100%; height: 140px; touch-action: pan-y; }
+    canvas { display: block; width: 100%; height: 140px; touch-action: none; }
 
     .legend { display: flex; gap: 12px; margin-top: 8px; color: var(--muted); font-size: .84rem; }
     .dot { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 50%; }
@@ -2737,6 +2737,8 @@
       const MAX_POINTER_MS = 900;
 
       let pointerDown = null;
+      // v28: Zeitstrahl per Finger/Maus verschieben (Pointer-Panning)
+      let panGesture = null;	  
 
       function hideTapDetail() {
         openDetail = null;
@@ -2855,16 +2857,53 @@
 
       graph.addEventListener("pointerdown", event => {
         pointerDown = { x: event.clientX, y: event.clientY, time: Date.now() };
+        panGesture = {
+          startX: event.clientX,
+          startRight: viewRight === null ? Date.now() : viewRight,
+          dragged: false
+        };
+      });
+
+      graph.addEventListener("pointermove", event => {
+        if (!panGesture) return;
+        const dx = event.clientX - panGesture.startX;
+
+        // kleine Bewegungen bleiben ein Tap-Kandidat
+        if (!panGesture.dragged && Math.abs(dx) < 12) return;
+        panGesture.dragged = true;
+        pointerDown = null;          // ab hier kein Tap mehr
+        hideTapDetail();
+
+        // Pixel → Zeit: gesamter Plotbereich entspricht einer Spanne
+        const rect = graph.getBoundingClientRect();
+        const span = effectiveSpanHours() * HOUR;
+        const msPerPx = span / Math.max(1, rect.width - 28);
+        const now = Date.now();
+
+        // nach links ziehen (dx < 0) = Ansicht in die Zukunft, umgekehrt zurück
+        let right = panGesture.startRight - dx * msPerPx;
+
+        const earliestRight = dataStartTime(selectedSeries()) + span;
+        right = Math.max(right, earliestRight);
+        right = Math.min(right, now);
+        viewRight = right >= now - 1000 ? null : right;
+
+        drawTimeline(now);
       });
 
       graph.addEventListener("pointerup", event => {
+        const dragged = panGesture?.dragged || false;
+        panGesture = null;
+
+        // gewischt → kein Tap auswerten, nur Zustand sichern
+        if (dragged) { scheduleSave(); return; }
+
         if (!pointerDown) return;
         const start = pointerDown;
         pointerDown = null;
 
         const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
         const duration = Date.now() - start.time;
-
         if (moved > MOVE_TOLERANCE || duration > MAX_POINTER_MS) return;
 
         // v28: zuerst Event-Marker prüfen, dann Stillzeit-Balken
@@ -2876,8 +2915,10 @@
         else hideTapDetail();
       });
 
-      graph.addEventListener("pointercancel", () => { pointerDown = null; });
-      $("tapDetailHost").addEventListener("pointerdown", event => event.stopPropagation());
+      graph.addEventListener("pointercancel", () => {
+        panGesture = null;
+        pointerDown = null;
+      });
 
       /* ============ Statistik ============ */
 
