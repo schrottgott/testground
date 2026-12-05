@@ -591,6 +591,16 @@
       color: var(--muted);
     }	
 
+    /* v28.1: Header fixiert – Buttons immer erreichbar */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--bg);
+      padding: 10px 0 8px;
+      box-shadow: 0 2px 8px var(--shadow-card);
+    }
+
     @media (max-width: 360px) {
       main { padding-right: 12px; padding-left: 12px; }
       .card { padding: 16px 13px; }
@@ -705,6 +715,7 @@
       <p class="graph-status" id="graphStatus"></p>
     </section>
 
+    <div id="extrasBlock">
     <h2>Wickeln &amp; Notizen</h2>
     <section class="card">
       <div class="controls">
@@ -714,6 +725,7 @@
       <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
       <div class="list" id="eventList"></div>
     </section>
+	</div>
 	
     <h2>Statistik</h2>
     <section class="card">
@@ -724,6 +736,9 @@
     <section class="card">
       <details id="settingsDetails" open>
         <summary>Einstellungen ein-/ausklappen</summary>
+        <div class="setting-row">
+          <label for="simpleModeChk"><input type="checkbox" id="simpleModeChk"> Abgespeckter Modus (ohne Wickeln, Notizen &amp; Timer)</label>
+        </div>		
         <div class="setting-row">
           <p>Nach dem Stillen die Seite …</p>
           <select id="autoSwitch">
@@ -1053,6 +1068,7 @@
 
       let tapTargets = [];
       let openDetail = null;
+      let simpleMode = false;   // v28.1: abgespeckter Modus	  
       // v28: Events im Zeitstrahl
       let showEvents = true;
       let eventTapTargets = [];	  
@@ -1097,7 +1113,7 @@
             session.showEvents = showEvents;			
           }
           localStorage.setItem(STORAGE_KEY, JSON.stringify({
-            currentSide, series, currentId, autoSwitch, theme, reminder
+            currentSide, series, currentId, autoSwitch, theme, reminder, simpleMode
           }));
         } catch (error) {
           showSaveWarning(error && error.name ? error.name : "unbekannter Fehler");
@@ -1402,7 +1418,8 @@
               type: ev.type === "wickeln" ? "wickeln" : "note",
               at: Number.isFinite(ev.at) ? ev.at : null,
               text: typeof ev.text === "string" ? ev.text : "",
-              title: typeof ev.title === "string" ? ev.title : ""
+              title: typeof ev.title === "string" ? ev.title : "",
+              ...(Number.isFinite(ev.origAt) ? { origAt: ev.origAt } : {})
             })).filter(ev => ev.at !== null),
           }));
         let current = currentIdRaw;
@@ -1478,6 +1495,7 @@
           const norm = normalizeSessions(data.series, data.currentId);
           series = norm.sessions;
           currentId = norm.current;
+          simpleMode = Boolean(data.simpleMode);		  
         }
 
         if (!activeSeries()) {
@@ -2366,6 +2384,29 @@
         return "Notiz " + (notes.indexOf(ev) + 1);
       }
 
+      // v28.1: Zeitpunkt einer Wickeln-/Notiz-Meldung korrigieren
+      function promptEditEventTime(ev) {
+        const session = activeSeries();
+        if (!session || !eventsOf(session).includes(ev)) return;
+        const was = `${dayLabel(ev.at)} ${timeOfDay(ev.at)} Uhr`;
+        const first = prompt(
+          `Zeitpunkt ändern (aktuell: ${was})\n\n` +
+          "Format „JJJJ-MM-TT HH:MM“ oder nur „HH:MM“ (Datum bleibt):",
+          formatForInput(ev.at)
+        );
+        if (first === null) return;
+        const newAt = parseDateTimeInput(first, ev.at);
+        if (newAt === null) {
+          alert("Eingabe nicht lesbar – Format: „JJJJ-MM-TT HH:MM“ oder „HH:MM“.");
+          return;
+        }
+        if (ev.origAt === undefined) ev.origAt = ev.at;   // Ursprung bleibt erhalten
+        ev.at = newAt;
+        scheduleSave();
+        renderEvents();
+        drawTimeline(Date.now());
+      }
+
       function renameNote(ev) {
         const session = activeSeries();
         if (!session || !eventsOf(session).includes(ev)) return;
@@ -2412,6 +2453,7 @@
                                            : "Wickeln";
           const buttons = blocked ? "" :
             (ev.type === "note"
+			    `<button class="edit-button" type="button" data-ev-edittime>Zeit ändern</button>` +
               ? `<button class="note-button" type="button" data-ev-rename>Titel ändern</button>
                  <button class="note-button" type="button" data-ev-edittext>Text ändern</button>`
               : "") +
@@ -2421,6 +2463,7 @@
               <div class="feed-info">
                 <div class="feed-title"><span class="event-badge">${ev.type === "wickeln" ? "W" : "N"}</span>${title}</div>
                 <div class="feed-detail">${dayLabel(ev.at)} · ${timeOfDay(ev.at)} Uhr · ${agoText(ev.at, Date.now())}</div>
+                ${ev.origAt !== undefined ? `<div class="feed-detail feed-orig">Ursprung: ${dayLabel(ev.origAt)} · ${timeOfDay(ev.origAt)} Uhr</div>` : ""}				
                 ${ev.text ? `<div class="feed-detail feed-note" style="white-space:pre-wrap">📝 ${escapeHtml(ev.text)}</div>` : ""}
               </div>
               <div class="event-actions">${buttons}</div>
@@ -2435,7 +2478,9 @@
           const ev = sorted[i];
           row.querySelector("[data-ev-rename]")?.addEventListener("click", e => { e.stopPropagation(); renameNote(ev); });
           row.querySelector("[data-ev-edittext]")?.addEventListener("click", e => { e.stopPropagation(); editNoteText(ev); });
-          row.querySelector("[data-ev-delete]")?.addEventListener("click", e => { e.stopPropagation(); deleteEvent(ev); });
+          row.querySelector("[data-ev-delete]")?.addEventListener("click", e => { e.stopPropagation(); deleteEvent(ev);
+          row.querySelector("[data-ev-edittime]")?.addEventListener("click", e => { e.stopPropagation(); promptEditEventTime(ev); });		  
+		  });
         });
       }
 
@@ -2839,6 +2884,7 @@
             ${editable ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
               ${ev.type === "note" ? `<button class="note-button" type="button" data-ed-rename>Titel ändern</button>
               <button class="note-button" type="button" data-ed-text>Text ändern</button>` : ""}
+              `<button class="edit-button" type="button" data-ed-time>Zeit ändern</button>` +			  
               <button class="delete-button" type="button" data-ed-del>Löschen</button>
             </div>` : ""}
           </div>
@@ -2850,6 +2896,8 @@
         const r = $("tapDetailHost").querySelector("[data-ed-rename]");
         const tx = $("tapDetailHost").querySelector("[data-ed-text]");
         const del = $("tapDetailHost").querySelector("[data-ed-del]");
+        const tm = $("tapDetailHost").querySelector("[data-ed-time]");
+        if (tm) tm.addEventListener("click", e => { e.stopPropagation(); hideTapDetail(); promptEditEventTime(ev); });		
         if (r) r.addEventListener("click", e => { e.stopPropagation(); hideTapDetail(); renameNote(ev); });
         if (tx) tx.addEventListener("click", e => { e.stopPropagation(); hideTapDetail(); editNoteText(ev); });
         if (del) del.addEventListener("click", e => { e.stopPropagation(); hideTapDetail(); deleteEvent(ev); });
@@ -3291,6 +3339,21 @@
         persistState();
       });
       window.addEventListener("beforeunload", persistState);
+	  
+      function applySimpleMode() {
+        $("simpleModeChk").checked = simpleMode;
+        $("extrasBlock").hidden = simpleMode;      // Wickeln & Notizen ausblenden
+        // Event-Marker im Zeitstrahl ebenfalls aus
+        $("showEvents").parentElement.hidden = simpleMode;
+        if (simpleMode && showEvents) { showEvents = false; }
+        drawTimeline(Date.now());
+      }
+
+      $("simpleModeChk").addEventListener("change", () => {
+        simpleMode = $("simpleModeChk").checked;
+        scheduleSave();
+        applySimpleMode();
+      });	  
 
       /* ============ Start ============ */
 
@@ -3347,6 +3410,7 @@
       watchBattery();
       showVersionNotice();
       loadAll();
+      applySimpleMode();	  
       applyTheme(false);
       fsUpdateBtn();
       resizeGraph();
