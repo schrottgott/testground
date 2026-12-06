@@ -718,13 +718,16 @@
     <div id="extrasBlock">
     <h2>Wickeln &amp; Notizen</h2>
     <section class="card">
-      <details id="eventsDetails" open>
         <summary id="eventsSummary">Einträge anzeigen</summary>
       <div class="controls">
         <button class="small-action" id="addWickeln" type="button" style="flex:1">🧷 Wickeln dokumentieren</button>
       </div>
       <textarea id="noteText" rows="2" placeholder="Notiz eintragen (z. B. Stillsituation, Befinden) …"></textarea>
       <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
+	  
+	  
+      <details id="eventsDetails" open>
+        <summary id="eventsSummary">Einträge anzeigen</summary>
       <div class="list" id="eventList"></div>
       </details>	  
     </section>
@@ -1980,8 +1983,7 @@
           : "noch kein eigener Ton geladen";
         $("remVolume").value = Math.round(reminder.volume * 100);
         $("remWakeOn").checked = reminder.wakeOn;
-        $("remManualBar").hidden = simpleMode || !(reminder.enabled && reminder.mode === "manual");
-        $("remManualRows").hidden = simpleMode || reminder.mode !== "manual";		
+        $("remManualBar").hidden = !(reminder.enabled && reminder.mode === "manual");
         $("remManualMinTop").value = reminder.manualMin;
         updateWakeLock();
         renderRemTimes();
