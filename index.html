@@ -2445,11 +2445,11 @@
         renderEvents();
       }
 
-      function renderEvents() {
-        $("eventsSummary").textContent = `Einträge anzeigen (${list.length})`;	  
+      function renderEvents() {  
         const host = $("eventList");
         const session = selectedSeries();
         const list = eventsOf(session).slice().sort((a, b) => b.at - a.at);
+		$("eventsSummary").textContent = `Einträge anzeigen (${list.length})`;	
         const blocked = eventBlocked(session);
 
         if (!list.length) {
