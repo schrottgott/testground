@@ -718,12 +718,15 @@
     <div id="extrasBlock">
     <h2>Wickeln &amp; Notizen</h2>
     <section class="card">
+      <details id="eventsDetails" open>
+        <summary id="eventsSummary">Einträge anzeigen</summary>
       <div class="controls">
         <button class="small-action" id="addWickeln" type="button" style="flex:1">🧷 Wickeln dokumentieren</button>
       </div>
       <textarea id="noteText" rows="2" placeholder="Notiz eintragen (z. B. Stillsituation, Befinden) …"></textarea>
       <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
       <div class="list" id="eventList"></div>
+      </details>	  
     </section>
 	</div>
 	
@@ -1977,7 +1980,8 @@
           : "noch kein eigener Ton geladen";
         $("remVolume").value = Math.round(reminder.volume * 100);
         $("remWakeOn").checked = reminder.wakeOn;
-        $("remManualBar").hidden = !(reminder.enabled && reminder.mode === "manual");
+        $("remManualBar").hidden = simpleMode || !(reminder.enabled && reminder.mode === "manual");
+        $("remManualRows").hidden = simpleMode || reminder.mode !== "manual";		
         $("remManualMinTop").value = reminder.manualMin;
         updateWakeLock();
         renderRemTimes();
@@ -2439,6 +2443,7 @@
       }
 
       function renderEvents() {
+        $("eventsSummary").textContent = `Einträge anzeigen (${list.length})`;	  
         const host = $("eventList");
         const session = selectedSeries();
         const list = eventsOf(session).slice().sort((a, b) => b.at - a.at);
@@ -3350,17 +3355,24 @@
       function applySimpleMode() {
         $("simpleModeChk").checked = simpleMode;
         $("extrasBlock").hidden = simpleMode;      // Wickeln & Notizen ausblenden
-        // Event-Marker im Zeitstrahl ebenfalls aus
+        // $("timerBlock").hidden = simpleMode;       // Timer ausblenden (Punkt 3)
         $("showEvents").parentElement.hidden = simpleMode;
-        if (simpleMode && showEvents) { showEvents = false; }
+        // Zeitstrahl-Anzeige mitführen: im Simple-Mode aus,
+        // sonst auf den gespeicherten/gewünschten Zustand zurück
+        showEvents = simpleMode ? false : true;
+        $("showEvents").checked = showEvents;
         drawTimeline(Date.now());
       }
 
       $("simpleModeChk").addEventListener("change", () => {
         simpleMode = $("simpleModeChk").checked;
+        if (simpleMode && reminder.manualUntil > 0) {
+          reminder.manualUntil = 0;   // laufenden Countdown stoppen
+          stopAlarm();
+        }
         scheduleSave();
         applySimpleMode();
-      });	  
+      });  
 
       /* ============ Start ============ */
 
