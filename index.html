@@ -1022,7 +1022,7 @@
       const HOUR = 60 * 60 * 1000;
       const REM_MAX_TONE_BYTES = 2 * 1024 * 1024; // Rohdaten-Grenze für eigenen Ton
       const DIM_DELAY_MS = 20000;                 // v23: Untätigkeit, bevor die Seite abdunkelt
-      const APP_VERSION = 28;
+      const APP_VERSION = 30;
       const VERSION_SEEN_KEY = "still-tracker-seen-version";
 
       function showVersionNotice() {
@@ -1032,10 +1032,17 @@
           // if (seen !== null && Number(seen) < APP_VERSION) {
 		  if (seen === null || Number(seen) < APP_VERSION) {		  
             alert(
+			  "Hallo Ju, hallo Johannes, \n" +
+			  "als mittlerweiliger Nutzer habe ich noch einige Features eingbaut.  \n" +
+			  "Vor allem das nachträglcihe Ändern von Stillphasen (weil wir immer das Beenden vergessen haben :)  \n" +
+			  "und die Doumentation von Wickelpatterns (vor, nach, zwischen Stillen?).  \n" +
+			  "Wenn ihr euch gern über Baby Alltag oder sonstiges Austauschen wollt, könnt ihr mich auch gern per Telegram oder Signal unter Ray Galuska 015110790357 erreichen. \n" +
+			  "Alles Liebe! K.  \n" +
+			  "  \n" +			  
+			  "Neu:\n" +
 			  "• Die Topleiste ist nun fixiert und es gibt einen Simple Mode.\n" +
 			  "• Wickeln dokumentieren und Notizen (mit änderbarem Titel) speichern.\n" +
               "Still-Tracker wurde aktualisiert (Version " + APP_VERSION + ").\n\n" +
-              "Neu:\n" +
               "• Stillzeiten nachträglich ändern (Start, Ende, Seite) über den „Ändern“-Button; die ursprünglichen Werte bleiben als „Ursprung“ erhalten.\n" +
               "• Vollbild-Button ⛶ oben neben dem Hell/Dunkel-Button.\n" +
               "• Alarm/Countdown per „✕“-Button im Erinnerungs-Banner ohne Nebenwirkung abbrechen."
