@@ -757,6 +757,7 @@
             <option value="abstand">Ø Stillabstand</option>
             <option value="wickelabstand">Ø Wickelabstand</option>
             <option value="wickelanzahl">Wickeln pro Tag</option>
+            <option value="tagesverlauf">Tagesverlauf: Stillzeit akkumuliert (0–24 Uhr)</option>			
           </select>
           <select id="statsSide">
             <option value="all">Gesamt</option>
@@ -3096,6 +3097,125 @@
         });
       }
 
+      // v32: Tagesverlauf — pro Tag eine akkumulierte 24-h-Kurve,
+      // alle Kurven im selben Diagramm zum Tagevergleich
+      function drawDayCurves(now, days) {
+        const canvas = $("statsChart");
+        const ctx = canvas.getContext("2d");
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * dpr));
+        canvas.height = Math.max(1, Math.round(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const sideSel = $("statsSide").value;
+        const sideFilter = sideSel === "links" ? "left" : sideSel === "rechts" ? "right" : "all";
+        const session = selectedSeries();
+        const tc = themeColors();
+        const dayMs = 24 * HOUR;
+
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.fillStyle = tc.bg;
+        ctx.fillRect(0, 0, rect.width, rect.height);
+
+        const padL = 46, padR = 10, padT = 12, padB = 34;
+        const w = rect.width - padL - padR, h = rect.height - padT - padB;
+
+        // Eine Kurve pro Tag: [{dayStart, pts: [{ms, cum}]}]
+        const curves = [];
+        let yMax = 1;
+        for (let i = days - 1; i >= 0; i--) {
+          const d = new Date(now - i * dayMs);
+          d.setHours(0, 0, 0, 0);
+          const dayStart = d.getTime();
+          const dayEnd = dayStart + dayMs;
+          if (dayStart > now) continue;                     // Zukunft überspringen
+
+          const feeds = entries(session)
+            .filter(e => e.end !== null && e.end > dayStart && e.start < dayEnd &&
+              (sideFilter === "all" || e.side === sideFilter))
+            .sort((a, b) => a.start - b.start);
+
+          const pts = [{ ms: 0, cum: 0 }];
+          let cum = 0;
+          for (const e of feeds) {
+            const s = Math.max(0, e.start - dayStart);
+            const t = Math.min(dayMs, e.end - dayStart);
+            if (t <= s) continue;
+            pts.push({ ms: s, cum });                       // Sprung vorbereitet: Höhe bis Start konstant
+            cum += t - s;
+            pts.push({ ms: t, cum });                       // linearer Anstieg über die Stillzeit
+          }
+          pts.push({ ms: Math.min(dayMs, now - dayStart), cum });
+          yMax = Math.max(yMax, cum);
+          curves.push({ dayStart, pts });
+        }
+
+        const xAt = ms => padL + (ms / dayMs) * w;
+        const yAt = v => padT + h - (v / yMax) * h;
+
+        // Gitter + Achsen
+        ctx.strokeStyle = tc.grid;
+        ctx.fillStyle = tc.text;
+        ctx.lineWidth = 1;
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        for (let j = 0; j <= 4; j++) {
+          const y = padT + h - h * j / 4;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + w, y); ctx.stroke();
+          const val = yMax * j / 4;
+          ctx.fillText(val >= HOUR
+            ? (val / HOUR).toFixed(val % HOUR ? 1 : 0) + " h"
+            : Math.round(val / 60000) + " min", padL - 5, y + 3);
+        }
+        ctx.textAlign = "center";
+        for (let hh = 0; hh <= 24; hh += 3) {
+          ctx.fillText(hh + " Uhr", xAt(hh * HOUR), padT + h + 14);
+        }
+
+        // Eine Kurve pro Tag: älteste blass, neueste kräftig
+        curves.forEach((c, idx) => {
+          const age = curves.length - 1 - idx;              // 0 = heute
+          const isToday = c.dayStart + dayMs > now;
+          ctx.strokeStyle = isToday ? tc.left : tc.right;
+          ctx.globalAlpha = isToday ? 1 : Math.max(0.15, 0.55 - age * 0.06);
+          ctx.lineWidth = isToday ? 2.5 : 1.5;
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          c.pts.forEach((p, k) => {
+            const x = xAt(p.ms), y = yAt(p.cum);
+            if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        });
+
+        // Tagesnamen der Kurven als kleine Legende unter dem Graphen
+        ctx.textAlign = "left";
+        ctx.font = "10px system-ui, sans-serif";
+        curves.forEach((c, idx) => {
+          const lbl = dayLabel(c.dayStart);
+          const x = padL + idx * 62;
+          if (x > padL + w - 60) return;
+          const age = curves.length - 1 - idx;
+          const isToday = c.dayStart + dayMs > now;
+          ctx.fillStyle = isToday ? tc.left : tc.right;
+          ctx.globalAlpha = isToday ? 1 : Math.max(0.15, 0.55 - age * 0.06);
+          ctx.fillRect(x, rect.height - 8, 8, 3);
+          ctx.fillStyle = tc.text;
+          ctx.fillText(lbl, x + 11, rect.height - 5);
+          ctx.globalAlpha = 1;
+        });
+
+        if (!curves.length) {
+          ctx.fillStyle = tc.text;
+          ctx.font = "12px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("Keine Daten im gewählten Zeitraum", padL + w / 2, padT + h / 2);
+        }
+      }
+
       function drawStatsChart(now) {
         const canvas = $("statsChart");
         const ctx = canvas.getContext("2d");
@@ -3105,6 +3225,11 @@
         canvas.width = Math.max(1, Math.round(rect.width * dpr));
         canvas.height = Math.max(1, Math.round(rect.height * dpr));
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const metric = $("statsMetric").value;
+        if (metric === "tagesverlauf") {
+          drawDayCurves(now, Number($("statsRange").value) || 7);
+          return;
+        }		
         const metric = $("statsMetric").value;
         const sideSel = $("statsSide").value;
         const sideFilter = sideSel === "links" ? "left" : sideSel === "rechts" ? "right" : "all";
