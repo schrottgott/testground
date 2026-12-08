@@ -86,6 +86,11 @@
       --rem-ink: #a9c3da;
       --marker: #8fb3d1;	  
     }
+	
+    /* v31: Aktionen nur nach Antippen der Zeile */
+    .feed-row .row-buttons, .event-row .event-actions { display: none; }
+    .feed-row.expanded .row-buttons, .event-row.expanded .event-actions { display: flex; }
+    .feed-row { cursor: pointer; }	
 
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -299,6 +304,9 @@
     .stat.stat-notes   { background: var(--soft);   border: 1px solid var(--line); }
     #statsChart { display: block; width: 100%; height: 190px; margin-top: 12px;
                   border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }	
+    .stats-controls { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+    .stats-controls select { min-height:42px; padding:4px 10px; border:1px solid var(--line);
+                             border-radius:11px; background:var(--btn-bg); color:var(--ink); }				  
 
     h2 { margin: 24px 0 11px; font-size: 1.15rem; }
 
@@ -739,21 +747,33 @@
 	
     <h2>Statistik</h2>
     <section class="card">
-      <div class="stats" id="statsBox"></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-        <select id="statsMetric">
-          <option value="still">Stilldauer</option>
-          <option value="pause">Pausendauer</option>
-          <option value="abstand">Ø Stillabstand</option>
-          <option value="wickelabstand">Ø Wickelabstand</option>
-        </select>
-        <select id="statsSide">
-          <option value="all">Gesamt</option>
-          <option value="links">Links</option>
-          <option value="rechts">Rechts</option>
-        </select>
-      </div>
-      <canvas id="statsChart"></canvas>	  
+      <details id="statsDetails" open>
+        <summary>Statistik anzeigen</summary>
+        <div class="stats" id="statsBox"></div>
+        <div class="stats-controls">
+          <select id="statsMetric">
+            <option value="still">Stilldauer</option>
+            <option value="pause">Pausendauer</option>
+            <option value="abstand">Ø Stillabstand</option>
+            <option value="wickelabstand">Ø Wickelabstand</option>
+            <option value="wickelanzahl">Wickeln pro Tag</option>
+          </select>
+          <select id="statsSide">
+            <option value="all">Gesamt</option>
+            <option value="links">Links</option>
+            <option value="rechts">Rechts</option>
+          </select>
+          <select id="statsRange">
+            <option value="7">letzte 7 Tage</option>
+            <option value="30">letzte 30 Tage</option>
+            <option value="90">letzte 90 Tage</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:.86rem">
+            <input type="checkbox" id="statsCumul"> kumulativ
+          </label>
+        </div>
+        <canvas id="statsChart"></canvas>
+      </details>
     </section>
 
     <h2>Einstellungen</h2>
@@ -1106,6 +1126,10 @@
       // v28: Events im Zeitstrahl
       let showEvents = true;
       let eventTapTargets = [];	  
+
+      // v31: aufgeklappte Listenzeilen (überlebt das 500-ms-Render)
+      const expandedRows = new Set();
+      let mergeSourceId = null;   // Reihe, die gerade auf ein Ziel wartet
 
       // Laufzeit (nicht exportiert)
       let lastFiredAt = 0;        // letzter Auslösung-Zeitpunkt (Anti-Doppelklingeln)
@@ -2521,6 +2545,13 @@
           if (eb) eb.addEventListener("click", e => { e.stopPropagation(); promptEditEventTime(ev); });
           const db = row.querySelector("[data-ev-delete]");
           if (db) db.addEventListener("click", e => { e.stopPropagation(); deleteEvent(ev); });
+          if (expandedRows.has("ev:" + ev.at)) row.classList.add("expanded");
+          row.addEventListener("click", e => {
+            if (e.target.closest("button")) return;   // Klicks auf die Buttons ignorieren
+            const key = "ev:" + ev.at;
+            if (row.classList.toggle("expanded")) expandedRows.add(key);
+            else expandedRows.delete(key);
+          });		  
         });
       }
 
@@ -3016,14 +3047,16 @@
       /* ============ Statistik ============ */
 
       // Werte pro Tag der letzten 7 Tage für den gewählten Graphen
-      function metricData(metric, sideFilter, session, now) {
-        const days = [];
+      function metricData(metric, sideFilter, session, now, days) {
+        const dayCount = days || 7;
         const dayMs = 24 * HOUR;
-        for (let i = 6; i >= 0; i--) {
+        const daysArr = [];
+        for (let i = dayCount - 1; i >= 0; i--) {
           const d = new Date(now - i * dayMs);
           d.setHours(0, 0, 0, 0);
-          days.push(d.getTime());
+          daysArr.push(d.getTime());
         }
+        // … ab hier unverändert, aber return daysArr.map(...) statt return days.map(...)
 
         const feeds = entries(session).filter(e => e.end !== null)
           .sort((a, b) => a.start - b.start);
@@ -3068,28 +3101,40 @@
         const canvas = $("statsChart");
         const ctx = canvas.getContext("2d");
         const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return;
         const dpr = window.devicePixelRatio || 1;
         canvas.width = Math.max(1, Math.round(rect.width * dpr));
         canvas.height = Math.max(1, Math.round(rect.height * dpr));
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        const metric = $("statsMetric").value;
-        const sideSel = $("statsSide").value;
+      $("statsMetric").addEventListener("change", () => drawStatsChart(Date.now()));
+      $("statsSide").addEventListener("change", () => drawStatsChart(Date.now()));
+      $("statsRange").addEventListener("change", () => drawStatsChart(Date.now()));
+      $("statsCumul").addEventListener("change", () => drawStatsChart(Date.now()));
         const sideFilter = sideSel === "links" ? "left" : sideSel === "rechts" ? "right" : "all";
-        const data = metricData(metric, sideFilter, selectedSeries(), now);
+        const days = Number($("statsRange").value) || 7;
+        const cumul = $("statsCumul").checked;
+        const session = selectedSeries();
+        const data = metricData(metric, sideFilter, session, now, days);
 
         const tc = themeColors();
         ctx.clearRect(0, 0, rect.width, rect.height);
         ctx.fillStyle = tc.bg;
         ctx.fillRect(0, 0, rect.width, rect.height);
 
+        // Kumulation: laufende Summe über den gewählten Zeitraum
+        if (cumul) {
+          let acc = 0;
+          for (const d of data) { acc += (d.value || 0); d.value = acc; }
+        }
+
         const padL = 46, padR = 10, padT = 12, padB = 34;
         const w = rect.width - padL - padR, h = rect.height - padT - padB;
-        const vals = data.map(d => d.value || 0);
-        const max = Math.max(1, ...vals);
-        const bw = w / data.length;
+        const max = Math.max(1, ...data.map(d => d.value || 0));
+        const xAt = i => padL + (data.length <= 1 ? w / 2 : (i / (data.length - 1)) * w);
+        const yAt = v => padT + h - (v / max) * h;
 
-        // Gitter + Y-Beschriftung
+        // Gitter + Achsenbeschriftung
         ctx.strokeStyle = tc.grid;
         ctx.fillStyle = tc.text;
         ctx.lineWidth = 1;
@@ -3098,26 +3143,50 @@
         for (let i = 0; i <= 4; i++) {
           const y = padT + h - h * i / 4;
           ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + w, y); ctx.stroke();
-          const msVal = max * i / 4;
-          const txt = msVal >= HOUR
-            ? (msVal / HOUR).toFixed(msVal % HOUR ? 1 : 0) + " h"
-            : Math.round(msVal / 60000) + " min";
+          const val = max * i / 4;
+          const txt = metric === "wickelanzahl"
+            ? String(Math.round(val))
+            : val >= HOUR
+              ? (val / HOUR).toFixed(val % HOUR ? 1 : 0) + " h"
+              : Math.round(val / 60000) + " min";
           ctx.fillText(txt, padL - 5, y + 3);
         }
 
+        // X-Beschriftung: ca. 5–6 Tagesmarken
         ctx.textAlign = "center";
+        const step = Math.max(1, Math.ceil(data.length / 6));
+        for (let i = data.length - 1; i >= 0; i -= step) {
+          ctx.fillText(dayLabel(data[i].start), xAt(i), padT + h + 14);
+        }
+
+        // Linie
+        ctx.strokeStyle = metric === "wickelabstand" || metric === "wickelanzahl" ? tc.right : tc.left;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        let drawn = false;
         data.forEach((d, i) => {
-          const bh = (d.value || 0) / max * h;
-          ctx.fillStyle = metric === "wickelabstand" ? tc.right : tc.left;
-          if (bh > 0) ctx.fillRect(padL + i * bw + bw * 0.18, padT + h - bh, bw * 0.64, bh);
-          ctx.fillStyle = tc.text;
-          ctx.fillText(dayLabel(d.start), padL + i * bw + bw / 2, padT + h + 14);
+          if (d.value === null || d.value === undefined) return;
+          const x = xAt(i), y = yAt(d.value);
+          if (!drawn) { ctx.moveTo(x, y); drawn = true; }
+          else ctx.lineTo(x, y);
+        });
+        if (drawn) ctx.stroke();
+
+        // Punkte auf die Tageswerte
+        ctx.fillStyle = ctx.strokeStyle;
+        data.forEach((d, i) => {
+          if (d.value === null || d.value === undefined) return;
+          ctx.beginPath();
+          ctx.arc(xAt(i), yAt(d.value), 2.5, 0, Math.PI * 2);
+          ctx.fill();
         });
 
-        if (!vals.some(v => v > 0)) {
+        if (!data.some(d => d.value)) {
           ctx.fillStyle = tc.text;
           ctx.font = "12px system-ui, sans-serif";
-          ctx.fillText("Keine Daten in den letzten 7 Tagen", padL + w / 2, padT + h / 2);
+          ctx.textAlign = "center";
+          ctx.fillText("Keine Daten im gewählten Zeitraum", padL + w / 2, padT + h / 2);
         }
       }
 
@@ -3163,6 +3232,17 @@
 
         if (!finished.length) {
           list.innerHTML = '<div class="empty">Noch keine Stillzeiten erfasst.</div>';
+          list.querySelectorAll(".feed-row").forEach(row => {
+            const start = row.querySelector("[data-note]");
+            if (!start) return;                          // alte Ansicht ohne Buttons
+            const key = "feed:" + start.dataset.note;
+            if (expandedRows.has(key)) row.classList.add("expanded");
+            row.addEventListener("click", e => {
+              if (e.target.closest("button")) return;
+              if (row.classList.toggle("expanded")) expandedRows.add(key);
+              else expandedRows.delete(key);
+            });
+        });		  
           return;
         }
 
@@ -3214,6 +3294,16 @@
           });
         });		
       }
+	  
+      function mergeSeriesInto(source, target) {
+        target.entries = target.entries.concat(source.entries)
+          .sort((a, b) => a.start - b.start);
+        target.events = (target.events || []).concat(source.events || [])
+          .sort((a, b) => a.at - b.at);
+        // Überlappende Doppel-Einträge durch identischen Start aussieben
+        target.entries = target.entries.filter((e, i, arr) =>
+          i === 0 || e.start !== arr[i - 1].start);
+      }	  
 
       function renderHistory() {
         const list = $("historyList");
@@ -3246,6 +3336,11 @@
                 <button class="history-button" type="button" data-open="${session.id}" ${isSelected ? "disabled" : ""}>
                   ${isSelected ? "Angezeigt" : "Öffnen"}
                 </button>
+                ${mergeSourceId === session.id
+                  ? `<button class="history-button" type="button" data-cancel-merge="${session.id}">Abbrechen</button>`
+                  : `<button class="history-button" type="button" data-merge="${session.id}">Zusammenführen</button>`}
+                ${mergeSourceId !== null && mergeSourceId !== session.id
+                  ? `<button class="note-button" type="button" data-merge-into="${session.id}">↳ Einfügen</button>` : ""}
                 <button class="delete-button" type="button" data-del-series="${session.id}">Löschen</button>
               </div>
             </div>
@@ -3270,6 +3365,43 @@
         list.querySelectorAll("[data-del-series]").forEach(button => {
           button.addEventListener("click", () => deleteSeries(button.dataset.delSeries));
         });
+        list.querySelectorAll("[data-merge]").forEach(button => {
+          button.addEventListener("click", () => {
+            mergeSourceId = button.dataset.merge;
+            renderHistory();
+          });
+        });
+
+        list.querySelectorAll("[data-cancel-merge]").forEach(button => {
+          button.addEventListener("click", () => {
+            mergeSourceId = null;
+            renderHistory();
+          });
+        });
+
+        list.querySelectorAll("[data-merge-into]").forEach(button => {
+          button.addEventListener("click", () => {
+            const src = series.find(s => s.id === mergeSourceId);
+            const dst = series.find(s => s.id === button.dataset.mergeInto);
+            mergeSourceId = null;
+            if (!src || !dst || src === dst) return;
+            if (!confirm(
+              "„" + dateTime(src.startedAt) + "“ (" +
+              entries(src).length + " Stillzeiten, " +
+              eventsOf(src).length + " Wickeln/Notizen)\n" +
+              "in „" + dateTime(dst.startedAt) + "“ einfügen?\n\n" +
+              "Die Quell-Reihe wird danach gelöscht."
+            )) { renderHistory(); return; }
+
+            mergeSeriesInto(src, dst);
+            series = series.filter(s => s !== src);
+            if (currentId === src.id) currentId = dst.id;
+            if (selectedId === src.id) selectedId = dst.id;
+            scheduleSave();
+            applyViewState(activeSeries());
+            renderFeed(Date.now());
+          });
+        });		
       }
 
       function deleteSeries(id) {
