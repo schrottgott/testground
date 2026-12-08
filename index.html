@@ -295,6 +295,10 @@
     .stat.stat-total { background: var(--soft); border: 1px solid var(--line); grid-column: 1 / -1; }
     .stat span { display: block; color: var(--muted); font-size: .74rem; }
     .stat strong { display: block; margin-top: 4px; font-size: 1rem; font-variant-numeric: tabular-nums; }
+    .stat.stat-wickeln { background: var(--rem-bg); border: 1px solid var(--rem-border); }
+    .stat.stat-notes   { background: var(--soft);   border: 1px solid var(--line); }
+    #statsChart { display: block; width: 100%; height: 190px; margin-top: 12px;
+                  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }	
 
     h2 { margin: 24px 0 11px; font-size: 1.15rem; }
 
@@ -736,6 +740,20 @@
     <h2>Statistik</h2>
     <section class="card">
       <div class="stats" id="statsBox"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+        <select id="statsMetric">
+          <option value="still">Stilldauer</option>
+          <option value="pause">Pausendauer</option>
+          <option value="abstand">Ø Stillabstand</option>
+          <option value="wickelabstand">Ø Wickelabstand</option>
+        </select>
+        <select id="statsSide">
+          <option value="all">Gesamt</option>
+          <option value="links">Links</option>
+          <option value="rechts">Rechts</option>
+        </select>
+      </div>
+      <canvas id="statsChart"></canvas>	  
     </section>
 
     <h2>Einstellungen</h2>
@@ -1083,7 +1101,8 @@
 
       let tapTargets = [];
       let openDetail = null;
-      let simpleMode = false;   // v28.1: abgespeckter Modus	  
+      let simpleMode = false;   // v28.1: abgespeckter Modus	
+      let simpleModeSavedReminder = null;   // Erinnerungs-Status, den der Simple Mode ausgeschaltet hat	  
       // v28: Events im Zeitstrahl
       let showEvents = true;
       let eventTapTargets = [];	  
@@ -1128,7 +1147,8 @@
             session.showEvents = showEvents;			
           }
           localStorage.setItem(STORAGE_KEY, JSON.stringify({
-            currentSide, series, currentId, autoSwitch, theme, reminder, simpleMode
+            currentSide, series, currentId, autoSwitch, theme, reminder, simpleMode,
+            simpleModeSavedReminder
           }));
         } catch (error) {
           showSaveWarning(error && error.name ? error.name : "unbekannter Fehler");
@@ -1510,7 +1530,8 @@
           const norm = normalizeSessions(data.series, data.currentId);
           series = norm.sessions;
           currentId = norm.current;
-          simpleMode = Boolean(data.simpleMode);		  
+          simpleMode = Boolean(data.simpleMode);
+          simpleModeSavedReminder = data.simpleModeSavedReminder === true ? true : null;		  
         }
 
         if (!activeSeries()) {
@@ -2468,10 +2489,10 @@
           const title = ev.type === "note" ? escapeHtml(noteTitle(ev, session))
                                            : "Wickeln";
           const buttons = blocked ? "" :
+            `<button class="edit-button" type="button" data-ev-edittime>Zeit ändern</button>` +
+            `<button class="note-button" type="button" data-ev-edittext>Text ändern</button>` +
             (ev.type === "note"
-              ? `<button class="edit-button" type="button" data-ev-edittime>Zeit ändern</button>` +
-                `<button class="note-button" type="button" data-ev-rename>Titel ändern</button>
-                 <button class="note-button" type="button" data-ev-edittext>Text ändern</button>`
+              ? `<button class="note-button" type="button" data-ev-rename>Titel ändern</button>`
               : "") +
             `<button class="delete-button" type="button" data-ev-delete>Löschen</button>`;
           return `
@@ -2992,6 +3013,114 @@
 
       /* ============ Statistik ============ */
 
+      /* ============ Statistik ============ */
+
+      // Werte pro Tag der letzten 7 Tage für den gewählten Graphen
+      function metricData(metric, sideFilter, session, now) {
+        const days = [];
+        const dayMs = 24 * HOUR;
+        for (let i = 6; i >= 0; i--) {
+          const d = new Date(now - i * dayMs);
+          d.setHours(0, 0, 0, 0);
+          days.push(d.getTime());
+        }
+
+        const feeds = entries(session).filter(e => e.end !== null)
+          .sort((a, b) => a.start - b.start);
+        const wick = eventsOf(session).filter(ev => ev.type === "wickeln")
+          .map(ev => ev.at).sort((a, b) => a - b);
+
+        return days.map(start => {
+          const end = start + dayMs;
+          const inDay = feeds.filter(e =>
+            e.start >= start && e.start < end &&
+            (sideFilter === "all" || e.side === sideFilter));
+          const dayFeeds = feeds.filter(e => e.start >= start && e.start < end);
+          const dayWick = wick.filter(t => t >= start && t < end);
+
+          let stillMs = 0;
+          for (const e of inDay) stillMs += e.end - e.start;
+
+          // Pausen = Lücken zwischen Ende einer und Start der nächsten Stillzeit (gleicher Tag)
+          let pauseMs = 0;
+          for (let i = 1; i < dayFeeds.length; i++) {
+            const gap = dayFeeds[i].start - dayFeeds[i - 1].end;
+            if (gap > 0) pauseMs += gap;
+          }
+          // Ø Stillabstand = mittlere Zeit zwischen zwei Starts
+          let gSum = 0, gN = 0;
+          for (let i = 1; i < inDay.length; i++) { gSum += inDay[i].start - inDay[i - 1].start; gN++; }
+          // Ø Wickelabstand = mittlere Zeit zwischen zwei Wickeln
+          let wSum = 0, wN = 0;
+          for (let i = 1; i < dayWick.length; i++) { wSum += dayWick[i] - dayWick[i - 1]; wN++; }
+
+          let value = null;
+          if (metric === "still")         value = stillMs;
+          else if (metric === "pause")    value = pauseMs;
+          else if (metric === "abstand")  value = gN ? gSum / gN : null;
+          else if (metric === "wickelabstand") value = wN ? wSum / wN : null;
+
+          return { start, value };
+        });
+      }
+
+      function drawStatsChart(now) {
+        const canvas = $("statsChart");
+        const ctx = canvas.getContext("2d");
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * dpr));
+        canvas.height = Math.max(1, Math.round(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const metric = $("statsMetric").value;
+        const sideSel = $("statsSide").value;
+        const sideFilter = sideSel === "links" ? "left" : sideSel === "rechts" ? "right" : "all";
+        const data = metricData(metric, sideFilter, selectedSeries(), now);
+
+        const tc = themeColors();
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.fillStyle = tc.bg;
+        ctx.fillRect(0, 0, rect.width, rect.height);
+
+        const padL = 46, padR = 10, padT = 12, padB = 34;
+        const w = rect.width - padL - padR, h = rect.height - padT - padB;
+        const vals = data.map(d => d.value || 0);
+        const max = Math.max(1, ...vals);
+        const bw = w / data.length;
+
+        // Gitter + Y-Beschriftung
+        ctx.strokeStyle = tc.grid;
+        ctx.fillStyle = tc.text;
+        ctx.lineWidth = 1;
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        for (let i = 0; i <= 4; i++) {
+          const y = padT + h - h * i / 4;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + w, y); ctx.stroke();
+          const msVal = max * i / 4;
+          const txt = msVal >= HOUR
+            ? (msVal / HOUR).toFixed(msVal % HOUR ? 1 : 0) + " h"
+            : Math.round(msVal / 60000) + " min";
+          ctx.fillText(txt, padL - 5, y + 3);
+        }
+
+        ctx.textAlign = "center";
+        data.forEach((d, i) => {
+          const bh = (d.value || 0) / max * h;
+          ctx.fillStyle = metric === "wickelabstand" ? tc.right : tc.left;
+          if (bh > 0) ctx.fillRect(padL + i * bw + bw * 0.18, padT + h - bh, bw * 0.64, bh);
+          ctx.fillStyle = tc.text;
+          ctx.fillText(dayLabel(d.start), padL + i * bw + bw / 2, padT + h + 14);
+        });
+
+        if (!vals.some(v => v > 0)) {
+          ctx.fillStyle = tc.text;
+          ctx.font = "12px system-ui, sans-serif";
+          ctx.fillText("Keine Daten in den letzten 7 Tagen", padL + w / 2, padT + h / 2);
+        }
+      }
+
       function renderStats(now) {
         const session = selectedSeries();
         const today = entries(session).filter(e =>
@@ -3004,13 +3133,23 @@
         };
         const l = sideStat("left"), r = sideStat("right");
         const grandTotal = today.reduce((s, e) => s + (e.end - e.start), 0);
+        const wickToday = eventsOf(session).filter(ev =>
+          ev.type === "wickeln" && isSameDay(ev.at, now)).length;
+        const noteToday = eventsOf(session).filter(ev =>
+          ev.type === "note" && isSameDay(ev.at, now)).length;
 
         $("statsBox").innerHTML = `
           <div class="stat stat-left"><span>Links heute</span><strong>${l.count} × · ${l.total}</strong></div>
           <div class="stat stat-right"><span>Rechts heute</span><strong>${r.count} × · ${r.total}</strong></div>
+          <div class="stat stat-wickeln"><span>Wickeln heute</span><strong>${wickToday} ×</strong></div>
+          <div class="stat stat-notes"><span>Notizen heute</span><strong>${noteToday}</strong></div>
           <div class="stat stat-total"><span>Gesamt heute</span><strong>${today.length} × · ${today.length ? fmt(grandTotal) : "—"}</strong></div>
         `;
+        drawStatsChart(now);
       }
+
+      $("statsMetric").addEventListener("change", () => drawStatsChart(Date.now()));
+      $("statsSide").addEventListener("change", () => drawStatsChart(Date.now()));
 
       /* ============ Listen ============ */
 
@@ -3376,13 +3515,27 @@
 
       $("simpleModeChk").addEventListener("change", () => {
         simpleMode = $("simpleModeChk").checked;
-        if (simpleMode && reminder.manualUntil > 0) {
-          reminder.manualUntil = 0;   // laufenden Countdown stoppen
-          stopAlarm();
+
+        if (simpleMode) {
+          // Merken, wie die Erinnerung stand, dann ausschalten
+          if (reminder.enabled) simpleModeSavedReminder = true;
+          reminder.enabled = false;
+          if (reminder.manualUntil > 0) { reminder.manualUntil = 0; stopAlarm(); }
+        } else {
+          // Zurückschalten: gemerkten Zustand wiederherstellen
+          if (simpleModeSavedReminder !== null) {
+            reminder.enabled = simpleModeSavedReminder;
+            simpleModeSavedReminder = null;
+          }
         }
+
+        $("remEnabled").checked = reminder.enabled;
+        lastFiredSlot = "";
+        syncReminderUI();
         scheduleSave();
         applySimpleMode();
-      });  
+        renderFeed(Date.now());
+      });
 
       /* ============ Start ============ */
 
@@ -3425,8 +3578,11 @@
               batteryBanner.textContent =
                 "🔋 Akku nur noch " + Math.round(bat.level * 100) + " % – der Wach-Modus verbraucht " +
                 "deutlich Energie. Bitte das Gerät anschließen, damit die Erinnerung zuverlässig klingelt.";
+              const hdr = document.querySelector("#wakeMain header");
+              hdr.style.top = batteryBanner.offsetHeight + "px";			  
             } else if (batteryBanner) {
               batteryBanner.hidden = true;
+              document.querySelector("#wakeMain header").style.top = "";			  
             }
           };
           bat.addEventListener("levelchange", update);
