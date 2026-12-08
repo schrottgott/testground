@@ -87,10 +87,10 @@
       --marker: #8fb3d1;	  
     }
 	
-    /* v31: Aktionen nur nach Antippen der Zeile */
-    .feed-row .row-buttons, .event-row .event-actions { display: none; }
-    .feed-row.expanded .row-buttons, .event-row.expanded .event-actions { display: flex; }
-    .feed-row { cursor: pointer; }	
+    /* v31: Aktionen nur nach Antippen der Zeile (nur Stillzeiten- & Event-Liste) */
+    #feedList .feed-row .row-buttons, #eventList .event-row .event-actions { display: none; }
+    #feedList .feed-row.expanded .row-buttons, #eventList .event-row.expanded .event-actions { display: flex; }
+    #feedList .feed-row, #eventList .event-row { cursor: pointer; }
 
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -3230,17 +3230,6 @@
 
         if (!finished.length) {
           list.innerHTML = '<div class="empty">Noch keine Stillzeiten erfasst.</div>';
-          list.querySelectorAll(".feed-row").forEach(row => {
-            const start = row.querySelector("[data-note]");
-            if (!start) return;                          // alte Ansicht ohne Buttons
-            const key = "feed:" + start.dataset.note;
-            if (expandedRows.has(key)) row.classList.add("expanded");
-            row.addEventListener("click", e => {
-              if (e.target.closest("button")) return;
-              if (row.classList.toggle("expanded")) expandedRows.add(key);
-              else expandedRows.delete(key);
-            });
-        });		  
           return;
         }
 
@@ -3289,6 +3278,18 @@
             const session = activeSeries();
             const entry = entries(session).find(e => e.start === start);
             promptEditEntry(entry);
+          });
+        });		
+		
+        list.querySelectorAll(".feed-row").forEach(row => {
+          const start = row.querySelector("[data-note]");
+          if (!start) return;                          // Zeile ohne Buttons (alte Ansicht)
+          const key = "feed:" + start.dataset.note;
+          if (expandedRows.has(key)) row.classList.add("expanded");
+          row.addEventListener("click", e => {
+            if (e.target.closest("button")) return;
+            if (row.classList.toggle("expanded")) expandedRows.add(key);
+            else expandedRows.delete(key);
           });
         });		
       }
