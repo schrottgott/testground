@@ -769,6 +769,7 @@
             <option value="30">letzte 30 Tage</option>
             <option value="90">letzte 90 Tage</option>
           </select>
+          <input type="date" id="statsDay" title="Letzter Tag des Betrachtungszeitraums (leer = heute)">		  
           <label style="display:flex;align-items:center;gap:6px;font-size:.86rem">
             <input type="checkbox" id="statsCumul"> kumulativ
           </label>
@@ -3122,15 +3123,22 @@
         const padL = 46, padR = 10, padT = 12, padB = 34;
         const w = rect.width - padL - padR, h = rect.height - padT - padB;
 
-        // Eine Kurve pro Tag: [{dayStart, pts: [{ms, cum}]}]
+        // Ankerdatum: gewählter Tag oder heute
+        const dayInput = $("statsDay").value;
+        let anchor = now;
+        if (dayInput) {
+          const p = dayInput.split("-");
+          anchor = new Date(+p[0], +p[1] - 1, +p[2], 23, 59, 59, 999).getTime();
+        }
+
         const curves = [];
         let yMax = 1;
         for (let i = days - 1; i >= 0; i--) {
-          const d = new Date(now - i * dayMs);
+          const d = new Date(anchor - i * dayMs);
           d.setHours(0, 0, 0, 0);
           const dayStart = d.getTime();
           const dayEnd = dayStart + dayMs;
-          if (dayStart > now) continue;                     // Zukunft überspringen
+          if (dayStart > anchor) continue;              // Zukunft überspringen
 
           const feeds = entries(session)
             .filter(e => e.end !== null && e.end > dayStart && e.start < dayEnd &&
@@ -3147,7 +3155,7 @@
             cum += t - s;
             pts.push({ ms: t, cum });                       // linearer Anstieg über die Stillzeit
           }
-          pts.push({ ms: Math.min(dayMs, now - dayStart), cum });
+          pts.push({ ms: Math.min(dayMs, anchor - dayStart), cum });
           yMax = Math.max(yMax, cum);
           curves.push({ dayStart, pts });
         }
@@ -3177,7 +3185,7 @@
         // Eine Kurve pro Tag: älteste blass, neueste kräftig
         curves.forEach((c, idx) => {
           const age = curves.length - 1 - idx;              // 0 = heute
-          const isToday = c.dayStart + dayMs > now;
+          const isToday = c.dayStart + dayMs > anchor;
           ctx.strokeStyle = isToday ? tc.left : tc.right;
           ctx.globalAlpha = isToday ? 1 : Math.max(0.15, 0.55 - age * 0.06);
           ctx.lineWidth = isToday ? 2.5 : 1.5;
@@ -3199,7 +3207,7 @@
           const x = padL + idx * 62;
           if (x > padL + w - 60) return;
           const age = curves.length - 1 - idx;
-          const isToday = c.dayStart + dayMs > now;
+          const isToday = c.dayStart + dayMs > anchor;
           ctx.fillStyle = isToday ? tc.left : tc.right;
           ctx.globalAlpha = isToday ? 1 : Math.max(0.15, 0.55 - age * 0.06);
           ctx.fillRect(x, rect.height - 8, 8, 3);
@@ -3341,6 +3349,7 @@
       $("statsSide").addEventListener("change", () => drawStatsChart(Date.now()));
       $("statsRange").addEventListener("change", () => drawStatsChart(Date.now()));
       $("statsCumul").addEventListener("change", () => drawStatsChart(Date.now()));
+      $("statsDay").addEventListener("change", () => drawStatsChart(Date.now()));	  
 
       /* ============ Listen ============ */
 
