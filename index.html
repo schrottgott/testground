@@ -3230,7 +3230,6 @@
           drawDayCurves(now, Number($("statsRange").value) || 7);
           return;
         }		
-        const metric = $("statsMetric").value;
         const sideSel = $("statsSide").value;
         const sideFilter = sideSel === "links" ? "left" : sideSel === "rechts" ? "right" : "all";
         const days = Number($("statsRange").value) || 7;
