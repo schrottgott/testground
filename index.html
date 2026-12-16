@@ -622,486 +622,6 @@
   </style>
   
   <script>
-    // Anti-Flash: Theme setzen, BEVOR die Seite gerendert wird
-    // (gleiche Technik wie im Wellen-Tracker)
-    (function () {
-      try {
-        var saved = JSON.parse(localStorage.getItem("still-tracker-data-v3") || "null");
-        var dark;
-        if (saved && saved.theme) {
-          if (saved.theme.mode === "manual") {
-            dark = !!saved.theme.dark;
-          } else if (saved.theme.mode === "window") {
-            // Zeitfenster prüfen (auch über Mitternacht hinaus, z. B. 20–7 Uhr)
-            var p = function (hhmm) {
-              var a = String(hhmm || "").split(":");
-              var h = parseInt(a[0], 10), m = parseInt(a[1], 10);
-              return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
-            };
-            var s = p(saved.theme.start), e = p(saved.theme.end);
-            var now = new Date();
-            var cur = now.getHours() * 60 + now.getMinutes();
-            if (s === null || e === null || s === e) { dark = false; }
-            else if (s < e) { dark = cur >= s && cur < e; }
-            else { dark = cur >= s || cur < e; }
-          } else { // "os"
-            dark = window.matchMedia &&
-                   window.matchMedia("(prefers-color-scheme: dark)").matches;
-          }
-        } else {
-          dark = false;           // kein Speicherstand: hell als Default
-        }
-        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
-      } catch (e) {
-        document.documentElement.setAttribute("data-theme", "light");
-      }
-    })();
-  </script>  
-</head>
-<body>
-  <div id="saveWarning" role="alert" style="display:none;margin:0;padding:12px 16px;background:#ffe1db;color:#8b1f0e;font-size:.85rem;line-height:1.5;border-bottom:2px solid #d95f49;"></div>
-
-  <div id="dimShield" hidden></div>
-  <main id="wakeMain">
-    <header>
-      <h1>Still-Tracker</h1>
-      <button class="theme-quick" id="fsQuick" type="button" title="Vollbild umschalten" hidden>⛶</button>
-      <button class="theme-quick" id="themeQuick" type="button" title="Hell/Dunkel umschalten">🌙</button>
-    </header>
-
-    <div class="viewing-banner" id="viewingBanner" hidden></div>
-
-    <section class="card" aria-live="polite">
-
-      <div class="live-timer" id="liveTimer" title="">
-        <span class="live-status" id="liveStatus"></span>
-        <span class="live-time" id="liveTime">00:00</span>
-        <span class="live-note" id="liveNote" hidden></span>
-      </div>
-
-      <div class="controls">
-        <button class="side-btn left" id="sideLeft" type="button">◀ Links</button>
-        <button class="side-btn right" id="sideRight" type="button">Rechts ▶</button>
-      </div>
-
-      <button class="big-toggle" id="bigToggle" type="button">Stillzeit starten</button>
-      <div class="last-feed" id="lastFeed" hidden title="Antippen: Notiz zur letzten Stillzeit"></div>
-
-      <div id="remManualBar" hidden>
-        <input type="number" id="remManualMinTop" min="1" max="720" value="180">
-        <button class="small-action" id="remManualStartTop" type="button" style="flex:1">Countdown starten</button>
-      </div>
-
-      <div class="reminder-banner" id="reminderBanner" hidden></div>
-      <p class="hint" id="feedHint"></p>
-    </section>
-
-    <h2>Zeitstrahl</h2>
-    <section class="card">
-      <div class="graph-wrap" id="graphWrap">
-        <canvas id="feedGraph" aria-label="Zeitstrahl der Stillzeiten"></canvas>
-      </div>
-      <div class="legend">
-        <span><i class="dot" style="background:var(--left)"></i>Links (oben)</span>
-        <span><i class="dot" style="background:var(--right-strong)"></i>Rechts (unten)</span>
-      </div>
-      <div id="tapDetailHost"></div>
-      <div class="timeline-controls">
-        <div class="span-group">
-          <button class="span-button" data-span="1" type="button">1 Std</button>
-          <button class="span-button" data-span="3" type="button">3 Std</button>
-          <button class="span-button active" data-span="12" type="button">12 Std</button>
-          <button class="span-button" data-span="24" type="button">24 Std</button>
-          <button class="span-button" data-span="72" type="button">3 T</button>
-          <button class="span-button" data-span="168" type="button">7 T</button>
-        </div>
-        <button class="nav-button" id="zoomOut" type="button" aria-label="Herauszoomen">−</button>
-        <button class="nav-button wide" id="jumpNow" type="button">Jetzt</button>
-        <button class="nav-button" id="zoomIn" type="button" aria-label="Hineinzoomen">+</button>
-        <button class="nav-button" id="panBack" type="button">◀ zurück</button>
-        <button class="nav-button" id="panForward" type="button">vor ▶</button>
-        <label style="display:flex;align-items:center;gap:6px;font-size:.86rem;min-height:42px">
-          <input type="checkbox" id="showEvents" checked> Wickeln/Notizen einblenden
-        </label>		
-      </div>
-      <p class="graph-status" id="graphStatus"></p>
-    </section>
-
-    <div id="extrasBlock">
-    <h2>Wickeln &amp; Notizen</h2>
-    <section class="card">
-        <summary id="eventsSummary">Einträge anzeigen</summary>
-      <div class="controls">
-        <button class="small-action" id="addWickeln" type="button" style="flex:1">🧷 Wickeln dokumentieren</button>
-      </div>
-      <textarea id="noteText" rows="2" placeholder="Notiz eintragen (z. B. Stillsituation, Befinden) …"></textarea>
-      <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
-	  
-	  
-      <details id="eventsDetails" open>
-        <summary id="eventsSummary">Einträge anzeigen</summary>
-      <div class="list" id="eventList"></div>
-      </details>	  
-    </section>
-	</div>
-	
-Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
-<!-- =====================================================================
-  STILL-TRACKER v33 — STATISTIK KOMPLETT NEU
-
-  Zwei Schritte zum Einbauen in "stilltracker-v32 better stats.html":
-  Beide Blöcke jeweils KOMPLETT durch den neuen Inhalt ersetzen.
-
-  SCHRITT 1 (HTML):
-  Ersetze den Bereich von  <h2>Statistik</h2>  bis einschließlich
-  der schließenden Klammer des Statistik-<section> (direkt vor
-  <h2>Einstellungen</h2>) durch BLOCK 1.
-
-  SCHRITT 2 (JavaScript):
-  Ersetze den Bereich von  /* ============ Statistik ============ */
-  bis einschließlich der Zeile
-      $("statsDay").addEventListener("change", () => drawStatsChart(Date.now()));
-  durch BLOCK 2.
-
-  Neue Diagramme:
-  - "Kumulierte Stillzeit: Tagevergleich": pro ausgewähltem Tag eine
-    0-24-h-Kurve, Links farblich OBEN, Rechts gespiegelt UNTEN der
-    Mittellinie (wie im Zeitstrahl). Minimum 2, maximal 8 Tage,
-    Tage über Linienmuster + Legende unterscheidbar.
-  - "Abstände über den Tag": Stillabstände oben, Wickelabstände unten,
-    Treppenkurven, pro ausgewähltem Tag, ebenfalls im Tagevergleich.
-  - Tag-Auswahl: Datum in das Datumsfeld wählen, "+ Tag" drücken;
-    Chip antippen entfernt den Tag wieder. "Heute" fügt den heutigen
-    Tag hinzu. Auswahl wird lokal gespeichert.
-===================================================================== -->
-
-
-<!-- ======================= BLOCK 1: HTML ======================== -->
-
-<h2>Statistik</h2>
-<section class="card">
-  <details id="statsDetails" open>
-    <summary>Statistik anzeigen</summary>
-    <div class="stats" id="statsBox"></div>
-    <div class="stats-controls">
-      <select id="statsMetric">
-        <option value="tagevergleich">Kumulierte Stillzeit: Tagevergleich (L oben / R unten)</option>
-        <option value="abstandsverlauf">Abstände über den Tag: Stillen / Wickeln</option>
-        <option value="still">Stilldauer</option>
-        <option value="pause">Pausendauer</option>
-        <option value="abstand">Ø Stillabstand</option>
-        <option value="wickelabstand">Ø Wickelabstand</option>
-        <option value="wickelanzahl">Wickeln pro Tag</option>
-      </select>
-      <select id="statsSide">
-        <option value="all">Gesamt</option>
-        <option value="links">Links</option>
-        <option value="rechts">Rechts</option>
-      </select>
-      <select id="statsRange">
-        <option value="7">letzte 7 Tage</option>
-        <option value="30">letzte 30 Tage</option>
-        <option value="90">letzte 90 Tage</option>
-      </select>
-      <input type="date" id="statsDay" title="Tag zum Vergleichen wählen, dann „+ Tag“ drücken">
-      <button class="small-action" id="statsAddDay" type="button" style="flex:1">+ Tag</button>
-      <button class="small-action" id="statsToday" type="button" style="flex:1">Heute</button>
-      <label style="display:flex;align-items:center;gap:6px;font-size:.86rem">
-        <input type="checkbox" id="statsCumul"> kumulativ
-      </label>
-    </div>
-    <div class="stats-tags" id="statsTags"></div>
-    <p class="stats-tag-note" id="statsTagNote"></p>
-    <canvas id="statsChart"></canvas>
-  </details>
-</section>
-
-<style>
-  .stats-tags { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 2px; }
-  .stats-tag {
-    border:1px solid var(--line); background:var(--surface); color:inherit;
-    border-radius:16px; padding:4px 12px; font-size:.82rem;
-    cursor:pointer; min-height:34px; line-height:1.5;
-  }
-  .stats-tag:hover { border-color: var(--left); }
-  .stats-tag-note { font-size:.78rem; opacity:.75; margin:2px 0 8px; }
-</style>
-
-    <h2>Einstellungen</h2>
-    <section class="card">
-      <div class="setting-row">
-        <label for="simpleModeChk"><input type="checkbox" id="simpleModeChk"> Abgespeckter Modus (ohne Wickeln, Notizen &amp; Timer)</label>
-      </div>			
-      <details id="settingsDetails" open>
-        <summary>Einstellungen ein-/ausklappen</summary>
-
-        <div class="setting-row">
-          <p>Nach dem Stillen die Seite …</p>
-          <select id="autoSwitch">
-            <option value="on">automatisch wechseln</option>
-            <option value="off">nicht ändern</option>
-          </select>
-        </div>
-        <div class="setting-row">
-          <p>Farbschema</p>
-          <select id="themeMode">
-            <option value="manual">manuell umschalten</option>
-            <option value="window">nach Zeitfenster</option>
-            <option value="os">wie System/Browser</option>
-          </select>
-        </div>
-        <div class="setting-row" id="themeWindowRow" hidden>
-          <p>Dunkel von … bis …</p>
-          <span style="display:flex;gap:6px;align-items:center">
-            <input type="time" id="themeStart" value="20:00">
-            <input type="time" id="themeEnd" value="07:00">
-          </span>
-        </div>
-
-        <div class="settings-block">
-          <div class="setting-row">
-            <label for="remEnabled"><input type="checkbox" id="remEnabled"> Erinnerung aktiv</label>
-          </div>
-        </div>
-
-        <details class="settings-block" id="remSettings" hidden>
-          <summary>Erinnerung ein-/ausklappen</summary>
-          <div class="setting-row">
-            <p>Modus</p>
-            <select id="remMode">
-              <option value="fixed">feste Uhrzeiten</option>
-              <option value="interval">fester Abstand</option>
-              <option value="manual">manueller Countdown</option>
-            </select>
-          </div>
-
-          <div id="remFixedRows" hidden>
-            <div class="rem-times" id="remTimesList"></div>
-            <div class="rem-add-row">
-              <input type="time" id="remNewTime" value="06:00">
-              <button class="small-action" id="remAddTime" type="button">+ Uhrzeit</button>
-            </div>
-            <p class="rem-inline-note">Der Ton klingelt zu jeder eingetragenen Uhrzeit, solange der Tracker geöffnet ist.</p>
-          </div>
-
-          <div id="remIntervalRows" hidden>
-            <div class="setting-row">
-              <p>Abstand (Minuten)</p>
-              <input type="number" id="remIntervalMin" min="1" max="720" value="180">
-            </div>
-            <div class="setting-row">
-              <label for="remFrameOn"><input type="checkbox" id="remFrameOn"> nur in Zeitrahmen erinnern</label>
-            </div>
-            <div class="setting-row" id="remFrameRows" hidden>
-              <p>Aktiv von … bis …</p>
-              <span style="display:flex;gap:6px;align-items:center">
-                <input type="time" id="remFrameStart" value="22:00">
-                <input type="time" id="remFrameEnd" value="06:00">
-              </span>
-            </div>
-            <p class="rem-inline-note">Der Abstand gilt ab Ende der letzten Stillzeit. Ein neues Stillen setzt den Timer neu. Während einer laufenden Stillzeit wird nicht erinnert.</p>
-          </div>
-
-          <div id="remManualRows" hidden>
-            <div class="setting-row">
-              <p>Countdown (Minuten)</p>
-              <input type="number" id="remManualMin" min="1" max="720" value="180">
-            </div>
-            <div class="setting-row">
-              <p>Status</p>
-              <button class="small-action" id="remManualStart" type="button">Countdown starten</button>
-            </div>
-            <p class="rem-inline-note">Der Countdown läuft einmalig ab dem Start; danach steht er wieder auf „Bereit“ und kann neu gestartet werden.</p>
-          </div>
-
-          <div class="settings-block">
-            <div class="setting-row">
-              <label for="remWakeOn"><input type="checkbox" id="remWakeOn" checked> Bildschirm wachhalten (Wach-Modus)</label>
-            </div>
-            <p class="rem-inline-note" id="remWakeStatus"></p>
-            <p class="rem-inline-note">Solange die Erinnerung aktiv ist (im Zeitrahmen), bleibt der Bildschirm an und die Seite dunkelt nach kurzer Zeit ab. Jede Berührung hellt sofort wieder auf. Manuell sperren kannst du jederzeit – dann klingelt die Erinnerung erst nach dem Entsperren. Beachte den Akkuverbrauch.</p>
-          </div>
-
-          <div class="settings-block">
-            <div class="setting-row">
-              <p>Klingelton</p>
-              <select id="remTone">
-                <option value="default">Standard (Spieldose)</option>
-                <option value="custom">Eigener Ton</option>
-              </select>
-            </div>
-            <div id="remCustomRows" hidden>
-              <div class="rem-add-row">
-                <button class="small-action" id="remPickTone" type="button">Ton auswählen …</button>
-                <span class="rem-inline-note" id="remCustomName" style="margin:0"></span>
-              </div>
-              <p class="rem-inline-note">Kurze Audiodateien (bis ca. 1–2 MB) passen am besten in den Browser-Speicher.</p>
-            </div>
-            <div class="setting-row">
-              <p>Lautstärke</p>
-              <span style="display:flex;gap:8px;align-items:center">
-                <input type="range" id="remVolume" min="0" max="100" value="60">
-                <button class="small-action" id="remTest" type="button">Test ▶</button>
-              </span>
-            </div>
-            <p class="rem-inline-note">
-              Wichtig: Die Erinnerung klingelt nur, solange der Tracker geöffnet ist.
-              Zuverlässig funktioniert sie über die Startbildschirm-Verknüpfung der App —
-              <button class="small-action" id="remHowto" type="button" style="min-height:32px;padding:2px 10px">Wie geht das?</button>
-            </p>
-          </div>
-        </details>
-      </details>
-    </section>
-
-    <h2>Stillzeiten</h2>
-    <section class="card">
-      <details id="feedDetails">
-        <summary id="feedSummary">Einträge anzeigen</summary>
-        <div class="list" id="feedList"></div>
-      </details>
-    </section>
-
-    <h2>Messreihen</h2>
-    <section class="card">
-      <details id="historyDetails">
-        <summary id="historySummary">Gespeicherte Reihen anzeigen</summary>
-        <div class="list" id="historyList"></div>
-      </details>
-    </section>
-
-    <button class="action-button" id="finishSeries" type="button">Messreihe beenden</button>
-    <button class="action-button" id="newSeries" type="button">Neue Messreihe starten</button>
-
-    <h2>Sicherung &amp; Daten</h2>
-    <section class="card">
-      <p class="muted" style="margin:0 0 12px;font-size:.86rem">
-        Die Daten werden dauerhaft im Browser-Speicher dieses Geräts gespeichert.
-        Erstelle regelmäßig eine Sicherungsdatei und lies sie bei einem Wechsel wieder ein.
-      </p>
-      <div class="backup-controls">
-        <button class="action-button secondary" id="exportData" type="button" style="margin-top:0">Sicherung exportieren</button>
-        <button class="action-button secondary" id="importData" type="button" style="margin-top:0">Sicherung importieren</button>
-      </div>
-      <input type="file" id="importFile" accept="application/json,.json" hidden>
-      <input type="file" id="remToneFile" accept="audio/*" hidden>
-    </section>
-
-    <button class="action-button secondary" id="helpButton" type="button">ℹ️ Anleitung &amp; Hilfe</button>
-
-    <p class="note">
-      Die Daten werden bei jeder Änderung sofort dauerhaft im Browser-Speicher gespeichert
-      und sind auch nach dem Schließen von App oder Browser vollständig erhalten. Sie können
-      dennoch durch das Löschen der Browserdaten oder im privaten Modus verloren gehen;
-      nutze deshalb zusätzlich den Export. Der Tracker dient der Zeitmessung und ersetzt
-      keine medizinische Einschätzung.
-    </p>
-  </main>
-
-  <dialog id="reminderHowtoDialog">
-    <div class="help-head">
-      <h3>Startbildschirm-Verknüpfung &amp; Wach-Modus</h3>
-      <button class="help-close" id="reminderHowtoClose" type="button">Schließen</button>
-    </div>
-    <div class="help-body">
-      <p>Für zuverlässige Erinnerungen sollte der Tracker als App-Verknüpfung auf dem
-      Startbildschirm geöffnet werden — nicht als normale Browser-Registerkarte.</p>
-      <h4>Android (Chrome)</h4>
-      <ul>
-        <li>Tracker in Chrome öffnen</li>
-        <li>Menü (⋮) → <strong>„Zum Startbildschirm hinzufügen“</strong></li>
-      </ul>
-      <h4>Android (Firefox)</h4>
-      <ul>
-        <li>Tracker in Firefox öffnen</li>
-        <li>Menü (⋮) → <strong>„Zum Startbildschirm hinzufügen“</strong></li>
-      </ul>
-      <h4>iPhone/iPad (Safari)</h4>
-      <ul>
-        <li>Tracker in Safari öffnen</li>
-        <li>Teilen-Symbol → <strong>„Zum Home-Bildschirm“</strong></li>
-      </ul>
-      <h4>Firefox am Computer</h4>
-      <p>Der Desktop-Firefox hat keine „Zum Startbildschirm“-Funktion. Dort entweder
-      Chrome/Edge für die Verknüpfung nutzen oder den Reiter des Trackers anpinnen
-      (Rechtsklick auf den Reiter → „Reiter anpinnen“).</p>
-      <h4>Wach-Modus (Bildschirm bleibt an)</h4>
-      <p>Ist die Erinnerung aktiv (im Zeitrahmen), verhindert der Wach-Modus das
-      automatische Abschalten des Bildschirms; die Seite dunkelt dabei stark ab.
-      Berühren hellt sie sofort wieder auf. <strong>Von Hand gesperrt</strong> werden kann
-      der Bildschirm jederzeit — in dem Fall klingelt die Erinnerung erst, nachdem
-      du wieder entsperrst. Falls der Browser die Frage „Bildschirm eingeschaltet
-      lassen?“ zeigt, beantworte sie mit „Zulassen“.</p>
-      <p>Bei komplett geschlossenem Browser oder gesperrtem Bildschirm können Webseiten
-      grundsätzlich nicht klingeln — dafür bräuchte es eine echte installierte App.</p>
-    </div>
-  </dialog>
-
-  <dialog id="helpDialog">
-    <div class="help-head">
-      <h3>Anleitung</h3>
-      <button class="help-close" id="helpClose" type="button">Schließen</button>
-    </div>
-    <div class="help-body">
-      <h4>Stillzeit aufzeichnen</h4>
-      <ul>
-        <li><strong>Seite wählen:</strong> Tippe auf „Links“ oder „Rechts“ – die markierte Seite gilt für die Aufzeichnung.</li>
-        <li><strong>Starten / Beenden:</strong> Der große Button startet und beendet die Stillzeit. Ein laufender Timer zeigt die bisherige Dauer.</li>
-        <li><strong>Seitenwechsel mitten im Stillen:</strong> Wählst du während einer laufenden Aufzeichnung die andere Seite, wird der Eintrag an dieser Stelle beendet und sofort auf der neuen Seite weitergemessen – es geht keine Zeit verloren.</li>
-        <li><strong>Einstellung „Nach dem Stillen die Seite …“:</strong> Mit „automatisch wechseln“ stellt der Tracker nach Beenden einer Stillzeit automatisch die andere Seite ein; mit „nicht ändern“ bleibt die gewählte Seite stehen.</li>
-      </ul>
-
-      <h4>Notizen</h4>
-      <ul>
-        <li><strong>Während des Stillens:</strong> Tippe auf den Timer-Kasten oben, um eine Notiz zur laufenden Stillzeit zu erfassen. Sie wandert beim Beenden automatisch mit dem Eintrag mit.</li>
-        <li><strong>Nach dem Stillen:</strong> Tippe auf die „Zuletzt“-Box, um eine Notiz zur letzten Stillzeit zu erfassen oder zu ändern.</li>
-        <li><strong>Nachträglich:</strong> Jede Stillzeit in der Liste unten hat einen „Notiz“-Button. Leeres Feld + OK entfernt die Notiz wieder.</li>
-      </ul>
-
-      <h4>Erinnerung</h4>
-      <ul>
-        <li><strong>Aktivieren:</strong> In den Einstellungen über „Erinnerung aktiv“ – erst dann erscheinen die Erinnerungsoptionen und der Hinweiskasten im Hauptbereich.</li>
-        <li><strong>Alarm-Schleife:</strong> Wenn es klingelt, läuft der Ton so lange, bis du den Hinweiskasten antippst, eine neue Stillzeit startest oder die Seite wechselst.</li>
-        <li><strong>Feste Uhrzeiten:</strong> Beliebig viele Uhrzeiten eintragen; zu jeder klingelt der Ton.</li>
-        <li><strong>Fester Abstand:</strong> Getaktet ab dem Ende der letzten Stillzeit; jedes neue Stillen setzt den Timer neu. Optional auf einen Zeitrahmen (z. B. nachts) beschränkt.</li>
-        <li><strong>Manueller Countdown:</strong> Minuten eingeben, „Countdown starten“ – läuft einmalig und steht danach auf „Bereit“.</li>
-        <li><strong>Klang:</strong> Standard ist ein ruhiger Spieldosen-Klang (Brahms' Wiegenlied); eigener Ton per Upload möglich, Lautstärke einstellbar, Test-Knopf zum Probehören (erneutes Antippen stoppt den Test).</li>
-        <li><strong>Wach-Modus:</strong> Hält den Bildschirm an, solange die Erinnerung im Zeitrahmen aktiv ist; die Seite dunkelt ab, Berührung hellt auf. Manuelles Sperren bleibt möglich.</li>
-        <li><strong>Wichtig:</strong> Von Hand gesperrter Bildschirm oder geschlossener Browser = kein Klingeln; nach dem Entsperren/Öffnen wird eine fällige Erinnerung sofort nachgeholt.</li>
-      </ul>
-
-      <h4>Farbschema (hell/dunkel)</h4>
-      <ul>
-        <li><strong>Manuell:</strong> Umschalten über den Mond/Sonne-Button oben rechts oder unter Einstellungen.</li>
-        <li><strong>Zeitfenster:</strong> Dunkel automatisch in einem Zeitraum, sonst hell.</li>
-        <li><strong>Wie System/Browser:</strong> Folgt der Einstellung des Geräts.</li>
-      </ul>
-
-      <h4>Zeitstrahl</h4>
-      <ul>
-        <li>Zeitraum-Buttons (1 Std bis 7 Tage), − / + zum Zoomen, „◀ zurück“ / „vor ▶“ blättern nur innerhalb der vorhandenen Daten.</li>
-        <li>Balken antippen zeigt Details. Der Zeitstrahl läuft live mit.</li>
-        <li>Zoom- und Blickzustand werden pro Messreihe gemerkt.</li>
-      </ul>
-
-      <h4>Messreihen</h4>
-      <ul>
-        <li>Das Schließen des Browsers beendet keine Messreihe – beim nächsten Öffnen wird fortgeführt.</li>
-        <li>Jede Reihe über „Öffnen“ wird sofort wieder zur aktuellen Messreihe.</li>
-        <li>„Löschen“ entfernt eine Reihe endgültig (mit Bestätigung).</li>
-      </ul>
-
-      <h4>Sicherung</h4>
-      <p>Mit „Sicherung exportieren“ speicherst du alle Daten als JSON-Datei (Notizen, Farbschema, Erinnerungseinstellungen und eigenen Klingelton eingeschlossen), mit „Sicherung importieren“ stellst du sie wieder her.</p>
-      <h4>Verwandte Anwendung</h4>
-      <p>Möchtest du auch die Wellen während der Geburt im Blick behalten? Dazu gibt es eine
-      ähnliche Anwendung im gleichen Stil:
-      <a href="https://schrottgott.github.io/wellentracker/" target="_blank" rel="noopener">Wellen-Tracker öffnen ↗</a></p>
-      
-    </div>
-  </dialog>
-
-  <script>
   
         /* ============ Statistik (v33: neu entworfen) ============ */
 
@@ -1673,7 +1193,486 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         if (addStatsTag(v)) $("statsDay").value = "";
       });
       $("statsToday").addEventListener("click", () => addStatsTag(ymdLocal(Date.now())));
+    // Anti-Flash: Theme setzen, BEVOR die Seite gerendert wird
+    // (gleiche Technik wie im Wellen-Tracker)
+    (function () {
+      try {
+        var saved = JSON.parse(localStorage.getItem("still-tracker-data-v3") || "null");
+        var dark;
+        if (saved && saved.theme) {
+          if (saved.theme.mode === "manual") {
+            dark = !!saved.theme.dark;
+          } else if (saved.theme.mode === "window") {
+            // Zeitfenster prüfen (auch über Mitternacht hinaus, z. B. 20–7 Uhr)
+            var p = function (hhmm) {
+              var a = String(hhmm || "").split(":");
+              var h = parseInt(a[0], 10), m = parseInt(a[1], 10);
+              return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+            };
+            var s = p(saved.theme.start), e = p(saved.theme.end);
+            var now = new Date();
+            var cur = now.getHours() * 60 + now.getMinutes();
+            if (s === null || e === null || s === e) { dark = false; }
+            else if (s < e) { dark = cur >= s && cur < e; }
+            else { dark = cur >= s || cur < e; }
+          } else { // "os"
+            dark = window.matchMedia &&
+                   window.matchMedia("(prefers-color-scheme: dark)").matches;
+          }
+        } else {
+          dark = false;           // kein Speicherstand: hell als Default
+        }
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>  
+</head>
+<body>
+  <div id="saveWarning" role="alert" style="display:none;margin:0;padding:12px 16px;background:#ffe1db;color:#8b1f0e;font-size:.85rem;line-height:1.5;border-bottom:2px solid #d95f49;"></div>
+
+  <div id="dimShield" hidden></div>
+  <main id="wakeMain">
+    <header>
+      <h1>Still-Tracker</h1>
+      <button class="theme-quick" id="fsQuick" type="button" title="Vollbild umschalten" hidden>⛶</button>
+      <button class="theme-quick" id="themeQuick" type="button" title="Hell/Dunkel umschalten">🌙</button>
+    </header>
+
+    <div class="viewing-banner" id="viewingBanner" hidden></div>
+
+    <section class="card" aria-live="polite">
+
+      <div class="live-timer" id="liveTimer" title="">
+        <span class="live-status" id="liveStatus"></span>
+        <span class="live-time" id="liveTime">00:00</span>
+        <span class="live-note" id="liveNote" hidden></span>
+      </div>
+
+      <div class="controls">
+        <button class="side-btn left" id="sideLeft" type="button">◀ Links</button>
+        <button class="side-btn right" id="sideRight" type="button">Rechts ▶</button>
+      </div>
+
+      <button class="big-toggle" id="bigToggle" type="button">Stillzeit starten</button>
+      <div class="last-feed" id="lastFeed" hidden title="Antippen: Notiz zur letzten Stillzeit"></div>
+
+      <div id="remManualBar" hidden>
+        <input type="number" id="remManualMinTop" min="1" max="720" value="180">
+        <button class="small-action" id="remManualStartTop" type="button" style="flex:1">Countdown starten</button>
+      </div>
+
+      <div class="reminder-banner" id="reminderBanner" hidden></div>
+      <p class="hint" id="feedHint"></p>
+    </section>
+
+    <h2>Zeitstrahl</h2>
+    <section class="card">
+      <div class="graph-wrap" id="graphWrap">
+        <canvas id="feedGraph" aria-label="Zeitstrahl der Stillzeiten"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--left)"></i>Links (oben)</span>
+        <span><i class="dot" style="background:var(--right-strong)"></i>Rechts (unten)</span>
+      </div>
+      <div id="tapDetailHost"></div>
+      <div class="timeline-controls">
+        <div class="span-group">
+          <button class="span-button" data-span="1" type="button">1 Std</button>
+          <button class="span-button" data-span="3" type="button">3 Std</button>
+          <button class="span-button active" data-span="12" type="button">12 Std</button>
+          <button class="span-button" data-span="24" type="button">24 Std</button>
+          <button class="span-button" data-span="72" type="button">3 T</button>
+          <button class="span-button" data-span="168" type="button">7 T</button>
+        </div>
+        <button class="nav-button" id="zoomOut" type="button" aria-label="Herauszoomen">−</button>
+        <button class="nav-button wide" id="jumpNow" type="button">Jetzt</button>
+        <button class="nav-button" id="zoomIn" type="button" aria-label="Hineinzoomen">+</button>
+        <button class="nav-button" id="panBack" type="button">◀ zurück</button>
+        <button class="nav-button" id="panForward" type="button">vor ▶</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.86rem;min-height:42px">
+          <input type="checkbox" id="showEvents" checked> Wickeln/Notizen einblenden
+        </label>		
+      </div>
+      <p class="graph-status" id="graphStatus"></p>
+    </section>
+
+    <div id="extrasBlock">
+    <h2>Wickeln &amp; Notizen</h2>
+    <section class="card">
+        <summary id="eventsSummary">Einträge anzeigen</summary>
+      <div class="controls">
+        <button class="small-action" id="addWickeln" type="button" style="flex:1">🧷 Wickeln dokumentieren</button>
+      </div>
+      <textarea id="noteText" rows="2" placeholder="Notiz eintragen (z. B. Stillsituation, Befinden) …"></textarea>
+      <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
 	  
+	  
+      <details id="eventsDetails" open>
+        <summary id="eventsSummary">Einträge anzeigen</summary>
+      <div class="list" id="eventList"></div>
+      </details>	  
+    </section>
+	</div>
+	
+Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
+<!-- =====================================================================
+  STILL-TRACKER v33 — STATISTIK KOMPLETT NEU
+
+  Zwei Schritte zum Einbauen in "stilltracker-v32 better stats.html":
+  Beide Blöcke jeweils KOMPLETT durch den neuen Inhalt ersetzen.
+
+  SCHRITT 1 (HTML):
+  Ersetze den Bereich von  <h2>Statistik</h2>  bis einschließlich
+  der schließenden Klammer des Statistik-<section> (direkt vor
+  <h2>Einstellungen</h2>) durch BLOCK 1.
+
+  SCHRITT 2 (JavaScript):
+  Ersetze den Bereich von  /* ============ Statistik ============ */
+  bis einschließlich der Zeile
+      $("statsDay").addEventListener("change", () => drawStatsChart(Date.now()));
+  durch BLOCK 2.
+
+  Neue Diagramme:
+  - "Kumulierte Stillzeit: Tagevergleich": pro ausgewähltem Tag eine
+    0-24-h-Kurve, Links farblich OBEN, Rechts gespiegelt UNTEN der
+    Mittellinie (wie im Zeitstrahl). Minimum 2, maximal 8 Tage,
+    Tage über Linienmuster + Legende unterscheidbar.
+  - "Abstände über den Tag": Stillabstände oben, Wickelabstände unten,
+    Treppenkurven, pro ausgewähltem Tag, ebenfalls im Tagevergleich.
+  - Tag-Auswahl: Datum in das Datumsfeld wählen, "+ Tag" drücken;
+    Chip antippen entfernt den Tag wieder. "Heute" fügt den heutigen
+    Tag hinzu. Auswahl wird lokal gespeichert.
+===================================================================== -->
+
+
+<!-- ======================= BLOCK 1: HTML ======================== -->
+
+<h2>Statistik</h2>
+<section class="card">
+  <details id="statsDetails" open>
+    <summary>Statistik anzeigen</summary>
+    <div class="stats" id="statsBox"></div>
+    <div class="stats-controls">
+      <select id="statsMetric">
+        <option value="tagevergleich">Kumulierte Stillzeit: Tagevergleich (L oben / R unten)</option>
+        <option value="abstandsverlauf">Abstände über den Tag: Stillen / Wickeln</option>
+        <option value="still">Stilldauer</option>
+        <option value="pause">Pausendauer</option>
+        <option value="abstand">Ø Stillabstand</option>
+        <option value="wickelabstand">Ø Wickelabstand</option>
+        <option value="wickelanzahl">Wickeln pro Tag</option>
+      </select>
+      <select id="statsSide">
+        <option value="all">Gesamt</option>
+        <option value="links">Links</option>
+        <option value="rechts">Rechts</option>
+      </select>
+      <select id="statsRange">
+        <option value="7">letzte 7 Tage</option>
+        <option value="30">letzte 30 Tage</option>
+        <option value="90">letzte 90 Tage</option>
+      </select>
+      <input type="date" id="statsDay" title="Tag zum Vergleichen wählen, dann „+ Tag“ drücken">
+      <button class="small-action" id="statsAddDay" type="button" style="flex:1">+ Tag</button>
+      <button class="small-action" id="statsToday" type="button" style="flex:1">Heute</button>
+      <label style="display:flex;align-items:center;gap:6px;font-size:.86rem">
+        <input type="checkbox" id="statsCumul"> kumulativ
+      </label>
+    </div>
+    <div class="stats-tags" id="statsTags"></div>
+    <p class="stats-tag-note" id="statsTagNote"></p>
+    <canvas id="statsChart"></canvas>
+  </details>
+</section>
+
+<style>
+  .stats-tags { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 2px; }
+  .stats-tag {
+    border:1px solid var(--line); background:var(--surface); color:inherit;
+    border-radius:16px; padding:4px 12px; font-size:.82rem;
+    cursor:pointer; min-height:34px; line-height:1.5;
+  }
+  .stats-tag:hover { border-color: var(--left); }
+  .stats-tag-note { font-size:.78rem; opacity:.75; margin:2px 0 8px; }
+</style>
+
+    <h2>Einstellungen</h2>
+    <section class="card">
+      <div class="setting-row">
+        <label for="simpleModeChk"><input type="checkbox" id="simpleModeChk"> Abgespeckter Modus (ohne Wickeln, Notizen &amp; Timer)</label>
+      </div>			
+      <details id="settingsDetails" open>
+        <summary>Einstellungen ein-/ausklappen</summary>
+
+        <div class="setting-row">
+          <p>Nach dem Stillen die Seite …</p>
+          <select id="autoSwitch">
+            <option value="on">automatisch wechseln</option>
+            <option value="off">nicht ändern</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <p>Farbschema</p>
+          <select id="themeMode">
+            <option value="manual">manuell umschalten</option>
+            <option value="window">nach Zeitfenster</option>
+            <option value="os">wie System/Browser</option>
+          </select>
+        </div>
+        <div class="setting-row" id="themeWindowRow" hidden>
+          <p>Dunkel von … bis …</p>
+          <span style="display:flex;gap:6px;align-items:center">
+            <input type="time" id="themeStart" value="20:00">
+            <input type="time" id="themeEnd" value="07:00">
+          </span>
+        </div>
+
+        <div class="settings-block">
+          <div class="setting-row">
+            <label for="remEnabled"><input type="checkbox" id="remEnabled"> Erinnerung aktiv</label>
+          </div>
+        </div>
+
+        <details class="settings-block" id="remSettings" hidden>
+          <summary>Erinnerung ein-/ausklappen</summary>
+          <div class="setting-row">
+            <p>Modus</p>
+            <select id="remMode">
+              <option value="fixed">feste Uhrzeiten</option>
+              <option value="interval">fester Abstand</option>
+              <option value="manual">manueller Countdown</option>
+            </select>
+          </div>
+
+          <div id="remFixedRows" hidden>
+            <div class="rem-times" id="remTimesList"></div>
+            <div class="rem-add-row">
+              <input type="time" id="remNewTime" value="06:00">
+              <button class="small-action" id="remAddTime" type="button">+ Uhrzeit</button>
+            </div>
+            <p class="rem-inline-note">Der Ton klingelt zu jeder eingetragenen Uhrzeit, solange der Tracker geöffnet ist.</p>
+          </div>
+
+          <div id="remIntervalRows" hidden>
+            <div class="setting-row">
+              <p>Abstand (Minuten)</p>
+              <input type="number" id="remIntervalMin" min="1" max="720" value="180">
+            </div>
+            <div class="setting-row">
+              <label for="remFrameOn"><input type="checkbox" id="remFrameOn"> nur in Zeitrahmen erinnern</label>
+            </div>
+            <div class="setting-row" id="remFrameRows" hidden>
+              <p>Aktiv von … bis …</p>
+              <span style="display:flex;gap:6px;align-items:center">
+                <input type="time" id="remFrameStart" value="22:00">
+                <input type="time" id="remFrameEnd" value="06:00">
+              </span>
+            </div>
+            <p class="rem-inline-note">Der Abstand gilt ab Ende der letzten Stillzeit. Ein neues Stillen setzt den Timer neu. Während einer laufenden Stillzeit wird nicht erinnert.</p>
+          </div>
+
+          <div id="remManualRows" hidden>
+            <div class="setting-row">
+              <p>Countdown (Minuten)</p>
+              <input type="number" id="remManualMin" min="1" max="720" value="180">
+            </div>
+            <div class="setting-row">
+              <p>Status</p>
+              <button class="small-action" id="remManualStart" type="button">Countdown starten</button>
+            </div>
+            <p class="rem-inline-note">Der Countdown läuft einmalig ab dem Start; danach steht er wieder auf „Bereit“ und kann neu gestartet werden.</p>
+          </div>
+
+          <div class="settings-block">
+            <div class="setting-row">
+              <label for="remWakeOn"><input type="checkbox" id="remWakeOn" checked> Bildschirm wachhalten (Wach-Modus)</label>
+            </div>
+            <p class="rem-inline-note" id="remWakeStatus"></p>
+            <p class="rem-inline-note">Solange die Erinnerung aktiv ist (im Zeitrahmen), bleibt der Bildschirm an und die Seite dunkelt nach kurzer Zeit ab. Jede Berührung hellt sofort wieder auf. Manuell sperren kannst du jederzeit – dann klingelt die Erinnerung erst nach dem Entsperren. Beachte den Akkuverbrauch.</p>
+          </div>
+
+          <div class="settings-block">
+            <div class="setting-row">
+              <p>Klingelton</p>
+              <select id="remTone">
+                <option value="default">Standard (Spieldose)</option>
+                <option value="custom">Eigener Ton</option>
+              </select>
+            </div>
+            <div id="remCustomRows" hidden>
+              <div class="rem-add-row">
+                <button class="small-action" id="remPickTone" type="button">Ton auswählen …</button>
+                <span class="rem-inline-note" id="remCustomName" style="margin:0"></span>
+              </div>
+              <p class="rem-inline-note">Kurze Audiodateien (bis ca. 1–2 MB) passen am besten in den Browser-Speicher.</p>
+            </div>
+            <div class="setting-row">
+              <p>Lautstärke</p>
+              <span style="display:flex;gap:8px;align-items:center">
+                <input type="range" id="remVolume" min="0" max="100" value="60">
+                <button class="small-action" id="remTest" type="button">Test ▶</button>
+              </span>
+            </div>
+            <p class="rem-inline-note">
+              Wichtig: Die Erinnerung klingelt nur, solange der Tracker geöffnet ist.
+              Zuverlässig funktioniert sie über die Startbildschirm-Verknüpfung der App —
+              <button class="small-action" id="remHowto" type="button" style="min-height:32px;padding:2px 10px">Wie geht das?</button>
+            </p>
+          </div>
+        </details>
+      </details>
+    </section>
+
+    <h2>Stillzeiten</h2>
+    <section class="card">
+      <details id="feedDetails">
+        <summary id="feedSummary">Einträge anzeigen</summary>
+        <div class="list" id="feedList"></div>
+      </details>
+    </section>
+
+    <h2>Messreihen</h2>
+    <section class="card">
+      <details id="historyDetails">
+        <summary id="historySummary">Gespeicherte Reihen anzeigen</summary>
+        <div class="list" id="historyList"></div>
+      </details>
+    </section>
+
+    <button class="action-button" id="finishSeries" type="button">Messreihe beenden</button>
+    <button class="action-button" id="newSeries" type="button">Neue Messreihe starten</button>
+
+    <h2>Sicherung &amp; Daten</h2>
+    <section class="card">
+      <p class="muted" style="margin:0 0 12px;font-size:.86rem">
+        Die Daten werden dauerhaft im Browser-Speicher dieses Geräts gespeichert.
+        Erstelle regelmäßig eine Sicherungsdatei und lies sie bei einem Wechsel wieder ein.
+      </p>
+      <div class="backup-controls">
+        <button class="action-button secondary" id="exportData" type="button" style="margin-top:0">Sicherung exportieren</button>
+        <button class="action-button secondary" id="importData" type="button" style="margin-top:0">Sicherung importieren</button>
+      </div>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+      <input type="file" id="remToneFile" accept="audio/*" hidden>
+    </section>
+
+    <button class="action-button secondary" id="helpButton" type="button">ℹ️ Anleitung &amp; Hilfe</button>
+
+    <p class="note">
+      Die Daten werden bei jeder Änderung sofort dauerhaft im Browser-Speicher gespeichert
+      und sind auch nach dem Schließen von App oder Browser vollständig erhalten. Sie können
+      dennoch durch das Löschen der Browserdaten oder im privaten Modus verloren gehen;
+      nutze deshalb zusätzlich den Export. Der Tracker dient der Zeitmessung und ersetzt
+      keine medizinische Einschätzung.
+    </p>
+  </main>
+
+  <dialog id="reminderHowtoDialog">
+    <div class="help-head">
+      <h3>Startbildschirm-Verknüpfung &amp; Wach-Modus</h3>
+      <button class="help-close" id="reminderHowtoClose" type="button">Schließen</button>
+    </div>
+    <div class="help-body">
+      <p>Für zuverlässige Erinnerungen sollte der Tracker als App-Verknüpfung auf dem
+      Startbildschirm geöffnet werden — nicht als normale Browser-Registerkarte.</p>
+      <h4>Android (Chrome)</h4>
+      <ul>
+        <li>Tracker in Chrome öffnen</li>
+        <li>Menü (⋮) → <strong>„Zum Startbildschirm hinzufügen“</strong></li>
+      </ul>
+      <h4>Android (Firefox)</h4>
+      <ul>
+        <li>Tracker in Firefox öffnen</li>
+        <li>Menü (⋮) → <strong>„Zum Startbildschirm hinzufügen“</strong></li>
+      </ul>
+      <h4>iPhone/iPad (Safari)</h4>
+      <ul>
+        <li>Tracker in Safari öffnen</li>
+        <li>Teilen-Symbol → <strong>„Zum Home-Bildschirm“</strong></li>
+      </ul>
+      <h4>Firefox am Computer</h4>
+      <p>Der Desktop-Firefox hat keine „Zum Startbildschirm“-Funktion. Dort entweder
+      Chrome/Edge für die Verknüpfung nutzen oder den Reiter des Trackers anpinnen
+      (Rechtsklick auf den Reiter → „Reiter anpinnen“).</p>
+      <h4>Wach-Modus (Bildschirm bleibt an)</h4>
+      <p>Ist die Erinnerung aktiv (im Zeitrahmen), verhindert der Wach-Modus das
+      automatische Abschalten des Bildschirms; die Seite dunkelt dabei stark ab.
+      Berühren hellt sie sofort wieder auf. <strong>Von Hand gesperrt</strong> werden kann
+      der Bildschirm jederzeit — in dem Fall klingelt die Erinnerung erst, nachdem
+      du wieder entsperrst. Falls der Browser die Frage „Bildschirm eingeschaltet
+      lassen?“ zeigt, beantworte sie mit „Zulassen“.</p>
+      <p>Bei komplett geschlossenem Browser oder gesperrtem Bildschirm können Webseiten
+      grundsätzlich nicht klingeln — dafür bräuchte es eine echte installierte App.</p>
+    </div>
+  </dialog>
+
+  <dialog id="helpDialog">
+    <div class="help-head">
+      <h3>Anleitung</h3>
+      <button class="help-close" id="helpClose" type="button">Schließen</button>
+    </div>
+    <div class="help-body">
+      <h4>Stillzeit aufzeichnen</h4>
+      <ul>
+        <li><strong>Seite wählen:</strong> Tippe auf „Links“ oder „Rechts“ – die markierte Seite gilt für die Aufzeichnung.</li>
+        <li><strong>Starten / Beenden:</strong> Der große Button startet und beendet die Stillzeit. Ein laufender Timer zeigt die bisherige Dauer.</li>
+        <li><strong>Seitenwechsel mitten im Stillen:</strong> Wählst du während einer laufenden Aufzeichnung die andere Seite, wird der Eintrag an dieser Stelle beendet und sofort auf der neuen Seite weitergemessen – es geht keine Zeit verloren.</li>
+        <li><strong>Einstellung „Nach dem Stillen die Seite …“:</strong> Mit „automatisch wechseln“ stellt der Tracker nach Beenden einer Stillzeit automatisch die andere Seite ein; mit „nicht ändern“ bleibt die gewählte Seite stehen.</li>
+      </ul>
+
+      <h4>Notizen</h4>
+      <ul>
+        <li><strong>Während des Stillens:</strong> Tippe auf den Timer-Kasten oben, um eine Notiz zur laufenden Stillzeit zu erfassen. Sie wandert beim Beenden automatisch mit dem Eintrag mit.</li>
+        <li><strong>Nach dem Stillen:</strong> Tippe auf die „Zuletzt“-Box, um eine Notiz zur letzten Stillzeit zu erfassen oder zu ändern.</li>
+        <li><strong>Nachträglich:</strong> Jede Stillzeit in der Liste unten hat einen „Notiz“-Button. Leeres Feld + OK entfernt die Notiz wieder.</li>
+      </ul>
+
+      <h4>Erinnerung</h4>
+      <ul>
+        <li><strong>Aktivieren:</strong> In den Einstellungen über „Erinnerung aktiv“ – erst dann erscheinen die Erinnerungsoptionen und der Hinweiskasten im Hauptbereich.</li>
+        <li><strong>Alarm-Schleife:</strong> Wenn es klingelt, läuft der Ton so lange, bis du den Hinweiskasten antippst, eine neue Stillzeit startest oder die Seite wechselst.</li>
+        <li><strong>Feste Uhrzeiten:</strong> Beliebig viele Uhrzeiten eintragen; zu jeder klingelt der Ton.</li>
+        <li><strong>Fester Abstand:</strong> Getaktet ab dem Ende der letzten Stillzeit; jedes neue Stillen setzt den Timer neu. Optional auf einen Zeitrahmen (z. B. nachts) beschränkt.</li>
+        <li><strong>Manueller Countdown:</strong> Minuten eingeben, „Countdown starten“ – läuft einmalig und steht danach auf „Bereit“.</li>
+        <li><strong>Klang:</strong> Standard ist ein ruhiger Spieldosen-Klang (Brahms' Wiegenlied); eigener Ton per Upload möglich, Lautstärke einstellbar, Test-Knopf zum Probehören (erneutes Antippen stoppt den Test).</li>
+        <li><strong>Wach-Modus:</strong> Hält den Bildschirm an, solange die Erinnerung im Zeitrahmen aktiv ist; die Seite dunkelt ab, Berührung hellt auf. Manuelles Sperren bleibt möglich.</li>
+        <li><strong>Wichtig:</strong> Von Hand gesperrter Bildschirm oder geschlossener Browser = kein Klingeln; nach dem Entsperren/Öffnen wird eine fällige Erinnerung sofort nachgeholt.</li>
+      </ul>
+
+      <h4>Farbschema (hell/dunkel)</h4>
+      <ul>
+        <li><strong>Manuell:</strong> Umschalten über den Mond/Sonne-Button oben rechts oder unter Einstellungen.</li>
+        <li><strong>Zeitfenster:</strong> Dunkel automatisch in einem Zeitraum, sonst hell.</li>
+        <li><strong>Wie System/Browser:</strong> Folgt der Einstellung des Geräts.</li>
+      </ul>
+
+      <h4>Zeitstrahl</h4>
+      <ul>
+        <li>Zeitraum-Buttons (1 Std bis 7 Tage), − / + zum Zoomen, „◀ zurück“ / „vor ▶“ blättern nur innerhalb der vorhandenen Daten.</li>
+        <li>Balken antippen zeigt Details. Der Zeitstrahl läuft live mit.</li>
+        <li>Zoom- und Blickzustand werden pro Messreihe gemerkt.</li>
+      </ul>
+
+      <h4>Messreihen</h4>
+      <ul>
+        <li>Das Schließen des Browsers beendet keine Messreihe – beim nächsten Öffnen wird fortgeführt.</li>
+        <li>Jede Reihe über „Öffnen“ wird sofort wieder zur aktuellen Messreihe.</li>
+        <li>„Löschen“ entfernt eine Reihe endgültig (mit Bestätigung).</li>
+      </ul>
+
+      <h4>Sicherung</h4>
+      <p>Mit „Sicherung exportieren“ speicherst du alle Daten als JSON-Datei (Notizen, Farbschema, Erinnerungseinstellungen und eigenen Klingelton eingeschlossen), mit „Sicherung importieren“ stellst du sie wieder her.</p>
+      <h4>Verwandte Anwendung</h4>
+      <p>Möchtest du auch die Wellen während der Geburt im Blick behalten? Dazu gibt es eine
+      ähnliche Anwendung im gleichen Stil:
+      <a href="https://schrottgott.github.io/wellentracker/" target="_blank" rel="noopener">Wellen-Tracker öffnen ↗</a></p>
+      
+    </div>
+  </dialog>
+
+  <script>
     (() => {
       "use strict";
 
