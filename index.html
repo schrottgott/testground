@@ -762,6 +762,7 @@
       <details id="eventsDetails" open>
         <summary id="eventsSummary">Einträge anzeigen</summary>
       <div class="list" id="eventList"></div>
+        <button class="small-action" id="eventMore" type="button" style="width:100%;margin-top:10px" hidden>Weitere 100 laden</button>	  
       </details>
     </section>
 	</div>
@@ -951,6 +952,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       <details id="feedDetails">
         <summary id="feedSummary">Einträge anzeigen</summary>
         <div class="list" id="feedList"></div>
+        <button class="small-action" id="feedMore" type="button" style="width:100%;margin-top:10px" hidden>Weitere 100 laden</button>		
       </details>
     </section>
 
@@ -959,6 +961,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       <details id="historyDetails">
         <summary id="historySummary">Gespeicherte Reihen anzeigen</summary>
         <div class="list" id="historyList"></div>
+        <button class="small-action" id="historyMore" type="button" style="width:100%;margin-top:10px" hidden>Weitere 100 laden</button>		
       </details>
     </section>
 
@@ -1169,6 +1172,9 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       // v28: Events im Zeitstrahl
       let showEvents = true;
       let eventTapTargets = [];	  
+      // v34: Nachlade-Zähler für Listen
+      const listLimits = { feed: 100, events: 100, history: 100 };
+      const LIST_STEP = 100;	  
 
       // v31: aufgeklappte Listenzeilen (überlebt das 500-ms-Render)
       const expandedRows = new Set();
@@ -1529,6 +1535,32 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
           req.onerror = () => reject(req.error);
         });
       }
+	  
+      // v34: zwischengespeicherte Object-URLs – verhindert leeres <audio> beim Re-Render
+      const voiceUrlCache = new Map();
+
+      async function voiceUrlFor(id) {
+        if (voiceUrlCache.has(id)) return voiceUrlCache.get(id);
+        try {
+          const blob = await voiceDbGet(id);
+          if (!blob) return null;
+          const url = URL.createObjectURL(blob);
+          voiceUrlCache.set(id, url);
+          return url;
+        } catch { return null; }
+      }
+
+      function revokeVoiceUrl(id) {
+        const url = voiceUrlCache.get(id);
+        if (url) { URL.revokeObjectURL(url); voiceUrlCache.delete(id); }
+      }
+
+      async function hydrateAudioPlayers(root) {
+        root.querySelectorAll("audio[data-voice]").forEach(async a => {
+          const url = await voiceUrlFor(a.dataset.voice);
+          if (url && a.src !== url) a.src = url;
+        });
+      }	  
 
       async function voiceDbDelete(id) {
         if (!id) return;
@@ -2642,8 +2674,6 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         scheduleSave();
         renderEvents();
         drawTimeline(Date.now());
-        $("eventsDetails").open = true;
-        $("eventList").scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
 
       function addNote() {
@@ -2659,8 +2689,6 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         $("noteText").value = "";
         scheduleSave();
         renderEvents();
-        $("eventsDetails").open = true;
-        $("eventList").scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
 
       // Titel einer Notiz: gespeicherter Titel oder generisch "Notiz N"
@@ -2718,7 +2746,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         if (!session || !eventsOf(session).includes(ev)) return;
         const name = ev.type === "wickeln" ? "diesen Wickeln-Eintrag" : "diese Notiz";
         if (!confirm(name.charAt(0).toUpperCase() + name.slice(1) + " löschen?")) return;
-        if (ev.audioId) voiceDbDelete(ev.audioId);		
+        if (ev.audioId) { revokeVoiceUrl(ev.audioId); voiceDbDelete(ev.audioId); }
         session.events = session.events.filter(e => e !== ev);
         scheduleSave();
         renderEvents();
@@ -2727,7 +2755,9 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       function renderEvents() {  
         const host = $("eventList");
         const session = selectedSeries();
-        const list = eventsOf(session).slice().sort((a, b) => b.at - a.at);
+        const allEvents = eventsOf(session).slice().sort((a, b) => b.at - a.at);
+        const limit = Math.min(allEvents.length, listLimits.events);
+        const list = allEvents.slice(0, limit);
 		$("eventsSummary").textContent = `Einträge anzeigen (${list.length})`;	
         const blocked = eventBlocked(session);
 
@@ -2754,6 +2784,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
                 ${ev.origAt !== undefined ? `<div class="feed-detail feed-orig">Ursprung: ${dayLabel(ev.origAt)} · ${timeOfDay(ev.origAt)} Uhr</div>` : ""}				
                 ${ev.text ? `<div class="feed-detail feed-note" style="white-space:pre-wrap">📝 ${escapeHtml(ev.text)}</div>` : ""}
                 ${ev.audioId ? `<audio class="voice-attach" controls preload="metadata" data-voice="${ev.audioId}"></audio>` : ""}				
+				hyrateAudioPlayers(host);
               </div>
               <div class="event-actions">${buttons}</div>
             </div>
@@ -2761,7 +2792,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         }).join("");
 
         // Referenzen über den sortierten Index herstellen
-        const sorted = eventsOf(session).slice().sort((a, b) => b.at - a.at);
+        const sorted = list;
         const rows = host.querySelectorAll(".feed-row");
         rows.forEach((row, i) => {
           const ev = sorted[i];
@@ -2782,13 +2813,13 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
           });		  
         });
         // v34: Audio-Blobs in die Player laden
-        host.querySelectorAll("audio[data-voice]").forEach(async a => {
-          try {
-            const blob = await voiceDbGet(a.dataset.voice);
-            if (blob) a.src = URL.createObjectURL(blob);
-          } catch { /* egal */ }
-        });		
-      }
+        hydrateAudioPlayers(host);
+        const eventMore = $("eventMore");
+        if (eventMore) {
+          eventMore.hidden = allEvents.length <= limit;
+          eventMore.textContent = "Weitere " + LIST_STEP + " laden (" + (allEvents.length - limit) + " übrig)";
+        }      
+	  }
 
       $("addWickeln").addEventListener("click", addWickeln);
       $("addNote").addEventListener("click", addNote);
@@ -3305,8 +3336,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             .filter(v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v))
             .slice(0, STATS_MAX_DAYS);
         }
-        if (statsDays.length < 2) {
-          statsDays = [ymdLocal(Date.now() - 24 * HOUR), ymdLocal(Date.now())];
+        if (statsDays.length < 1) {
+          statsDays = [ymdLocal(Date.now())];
         }
         saveStatsDays();
         renderStatsTags();
@@ -3332,8 +3363,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       }
 
       function removeStatsTag(ymd) {
-        if (statsDays.length <= 2) {
-          alert("Es müssen mindestens 2 Tage ausgewählt bleiben.");
+        if (statsDays.length <= 1) {
+          alert("Es muss mindestens 1 Tag ausgewählt bleiben.");
           return;
         }
         statsDays = statsDays.filter(d => d !== ymd);
@@ -3353,7 +3384,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         }
         const note = $("statsTagNote");
         if (note) note.textContent =
-          statsDays.length + " Tag(e) ausgewählt (2–" + STATS_MAX_DAYS +
+          statsDays.length + " Tag(e) ausgewählt (1–" + STATS_MAX_DAYS +
           ") – Chip antippen entfernt den Tag.";
       }
 
@@ -3848,7 +3879,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
           return;
         }
 
-        list.innerHTML = finished.slice(0, 100).map(entry => `
+        const limit = Math.min(finished.length, listLimits.feed);
+        list.innerHTML = finished.slice(0, limit).map(entry => `
           <div class="feed-row ${entry.side === "left" ? "side-left" : "side-right"}">
             <div class="feed-info">
               <div class="feed-title"><span class="side-badge">${entry.side === "left" ? "L" : "R"}</span>${dayLabel(entry.start)} · ${timeOfDay(entry.start)} Uhr</div>
@@ -3906,7 +3938,12 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             if (row.classList.toggle("expanded")) expandedRows.add(key);
             else expandedRows.delete(key);
           });
-        });		
+        });	
+        const feedMore = $("feedMore");
+        if (feedMore) {
+          feedMore.hidden = finished.length <= limit;
+          feedMore.textContent = "Weitere " + LIST_STEP + " laden (" + (finished.length - limit) + " übrig)";
+        }		
       }
 	  
       function mergeSeriesInto(source, target) {
@@ -3930,7 +3967,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
           return;
         }
 
-        list.innerHTML = ordered.map(session => {
+        const limit = Math.min(ordered.length, listLimits.history);
+        list.innerHTML = ordered.slice(0, limit).map(session => {
           const isCurrent = session.id === currentId;
           const isSelected = session.id === selectedId;
           const label = isCurrent ? "Aktuell" : session.finished ? "Beendet" : "Gespeichert";
@@ -4015,7 +4053,12 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             applyViewState(activeSeries());
             renderFeed(Date.now());
           });
-        });		
+        });
+        const historyMore = $("historyMore");
+        if (historyMore) {
+          historyMore.hidden = ordered.length <= limit;
+          historyMore.textContent = "Weitere " + LIST_STEP + " laden (" + (ordered.length - limit) + " übrig)";
+        }		
       }
 
       function deleteSeries(id) {
@@ -4238,6 +4281,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             hideTapDetail();
             applyViewState(activeSeries());
             scheduleSave();
+            voiceUrlCache.forEach(url => { try { URL.revokeObjectURL(url); } catch {} });
+            voiceUrlCache.clear();			
             renderFeed(Date.now());
             window.scrollTo({ top: 0, behavior: "smooth" });
             alert("Sicherung erfolgreich importiert.");
@@ -4254,6 +4299,19 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       $("helpClose").addEventListener("click", () => $("helpDialog").close());
       $("helpDialog").addEventListener("click", event => {
         if (event.target === $("helpDialog")) $("helpDialog").close();
+      });
+	  
+	  $("feedMore").addEventListener("click", () => {
+        listLimits.feed += LIST_STEP;
+        renderFeedList();
+      });
+      $("eventMore").addEventListener("click", () => {
+        listLimits.events += LIST_STEP;
+        renderEvents();
+      });
+      $("historyMore").addEventListener("click", () => {
+        listLimits.history += LIST_STEP;
+        renderHistory();
       });
 
       /* ============ Sofortspeichern beim Schließen/Verbergen ============ */
