@@ -619,580 +619,23 @@
       .stat span { font-size: .68rem; }
       .stat strong { font-size: .88rem; }
     }
+	
+    /* v34: Sprachnachrichten-Anhang */
+    .voice-row { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
+    .voice-status { font-size:.82rem; color:var(--muted); min-height:1.2em; }
+    .voice-record-btn.recording {
+      background:var(--danger-bg); border-color:var(--danger-border);
+      color:var(--danger-ink);
+      animation:remPulse 1.2s ease-in-out infinite alternate;
+    }
+    .attach-preview { font-size:.8rem; color:var(--muted); margin-top:4px; }
+    .voice-attach { width:100%; max-width:320px; height:40px; margin-top:6px; display:block; }
+	
   </style>
   
   <script>
   
-        /* ============ Statistik (v33: neu entworfen) ============ */
 
-      // ---- Tag-Auswahl für die Tagevergleichs-Diagramme ----
-      const STATS_DAYS_KEY = "still-tracker-stats-days";
-      const STATS_TAG_MAX = 8;
-      const STATS_DASHES = [
-        [], [8, 5], [2, 4], [12, 4, 3, 4], [16, 6], [4, 2], [10, 3, 3, 3], [20, 8]
-      ];
-      let statsTagList = [];
-      let statsTagsInited = false;
-
-      function ymdLocal(ts) {
-        const d = new Date(ts);
-        const p = n => String(n).padStart(2, "0");
-        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-      }
-
-      function parseYmdStrict(s) {
-        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
-        if (!m) return null;
-        const ts = new Date(+m[1], +m[2] - 1, +m[3]).getTime();
-        return ts !== null && ymdLocal(ts) === s ? ts : null;
-      }
-
-      function statsTagsSorted() { return statsTagList.slice().sort(); }
-
-      function statsTagsLoad() {
-        try {
-          const raw = localStorage.getItem(STATS_DAYS_KEY);
-          if (raw === null) {
-            // erste Nutzung: heute + gestern als Startvergleich
-            statsTagList = [ymdLocal(Date.now()), ymdLocal(Date.now() - 24 * HOUR)];
-          } else {
-            statsTagList = (JSON.parse(raw) || [])
-              .filter(s => parseYmdStrict(s) !== null)
-              .slice(-STATS_TAG_MAX);
-            if (!statsTagList.length) {
-              statsTagList = [ymdLocal(Date.now()), ymdLocal(Date.now() - 24 * HOUR)];
-            }
-          }
-        } catch {
-          statsTagList = [ymdLocal(Date.now()), ymdLocal(Date.now() - 24 * HOUR)];
-        }
-      }
-
-      function statsTagsSave() {
-        try { localStorage.setItem(STATS_DAYS_KEY, JSON.stringify(statsTagList)); }
-        catch { /* Speicherprobleme ignorieren */ }
-      }
-
-      function addStatsTag(ymd) {
-        if (parseYmdStrict(ymd) === null) {
-          alert("Dieses Datum ist nicht lesbar.");
-          return false;
-        }
-        if (!statsTagList.includes(ymd)) {
-          if (statsTagList.length >= STATS_TAG_MAX) {
-            alert("Es werden höchstens " + STATS_TAG_MAX + " Tage verglichen. Bitte zuerst einen Tag entfernen (Chip antippen).");
-            return false;
-          }
-          statsTagList.push(ymd);
-          statsTagsSave();
-          renderStatsTags();
-          drawStatsChart(Date.now());
-        }
-        return true;
-      }
-
-      function removeStatsTag(ymd) {
-        statsTagList = statsTagList.filter(t => t !== ymd);
-        statsTagsSave();
-        renderStatsTags();
-        drawStatsChart(Date.now());
-      }
-
-      function renderStatsTags() {
-        const host = $("statsTags");
-        host.innerHTML = statsTagsSorted().map(ymd =>
-          `<button class="stats-tag" type="button" data-tag="${ymd}" ` +
-          `title="Antippen: diesen Tag aus dem Vergleich entfernen">` +
-          `${dayLabel(parseYmdStrict(ymd))} ✕</button>`
-        ).join("");
-
-        host.querySelectorAll("[data-tag]").forEach(btn => {
-          btn.addEventListener("click", () => removeStatsTag(btn.dataset.tag));
-        });
-
-        const n = statsTagList.length;
-        $("statsTagNote").textContent =
-          n < 2
-            ? "Mindestens 2 Tage zum Vergleich auswählen: Datum wählen und „+ Tag“ drücken."
-            : `${n} Tag${n === 1 ? "" : "e"} im Vergleich · Chips antippen zum Entfernen`;
-      }
-
-      function ensureStatsTags() {
-        if (!statsTagsInited) {
-          statsTagsInited = true;
-          statsTagsLoad();
-          renderStatsTags();
-        }
-      }
-
-      // ---- gemeinsame Canvas-Grundlage ----
-
-      function prepStatsCanvas() {
-        const canvas = $("statsChart");
-        const ctx = canvas.getContext("2d");
-        const rect = canvas.getBoundingClientRect();
-        if (!rect.width) return null;
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = Math.max(1, Math.round(rect.width * dpr));
-        canvas.height = Math.max(1, Math.round(rect.height * dpr));
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.lineJoin = "round";
-        ctx.lineCap = "round";
-        const padL = 46, padR = 10, padT = 12, padB = 46;
-        return {
-          ctx, rect,
-          w: rect.width - padL - padR,
-          h: rect.height - padT - padB,
-          padL, padR, padT, padB
-        };
-      }
-
-      function statsFmtDur(ms) {
-        if (!Number.isFinite(ms) || ms <= 0) return "0";
-        return ms >= HOUR
-          ? (ms / HOUR).toFixed(ms % HOUR ? 1 : 0) + " h"
-          : Math.round(ms / 60000) + " min";
-      }
-
-      function statsClearBg(g, tc) {
-        g.ctx.clearRect(0, 0, g.rect.width, g.rect.height);
-        g.ctx.fillStyle = tc.bg;
-        g.ctx.fillRect(0, 0, g.rect.width, g.rect.height);
-      }
-
-      function statsHint(g, tc, text) {
-        g.ctx.fillStyle = tc.text;
-        g.ctx.font = "12px system-ui, sans-serif";
-        g.ctx.textAlign = "center";
-        g.ctx.fillText(text, g.padL + g.w / 2, g.padT + g.h / 2);
-      }
-
-      // Zeitachse 0-24 Uhr + Mittellinie + Seitenbeschriftung
-      function statsDrawMirrorFrame(g, tc, midY, yMaxUp, yMaxDown, labels) {
-        const { ctx, w, h, padL, padT, padB } = g;
-        const dayMs = 24 * HOUR;
-        const xAt = ms => padL + (ms / dayMs) * w;
-
-        ctx.strokeStyle = tc.grid;
-        ctx.fillStyle = tc.text;
-        ctx.lineWidth = 1;
-        ctx.font = "10px system-ui, sans-serif";
-
-        // horizontale Hilfslinien + Skala oben (aufwärts) und unten (abwärts)
-        for (let j = 0; j <= 4; j++) {
-          // obere Hälfte
-          const yU = midY - (midY - padT) * j / 4;
-          ctx.beginPath(); ctx.moveTo(padL, yU); ctx.lineTo(padL + w, yU); ctx.stroke();
-          ctx.textAlign = "right";
-          ctx.fillText(statsFmtDur(yMaxUp * j / 4), padL - 5, yU + 3);
-          // untere Hälfte
-          const yD = midY + (padT + h - midY) * j / 4;
-          ctx.beginPath(); ctx.moveTo(padL, yD); ctx.lineTo(padL + w, yD); ctx.stroke();
-          ctx.fillText(statsFmtDur(yMaxDown * (1 - j / 4)), padL - 5, yD + 3);
-        }
-
-        // Stundenachse
-        ctx.textAlign = "center";
-        for (let hh = 0; hh <= 24; hh += 3) {
-          ctx.fillText(hh + " Uhr", xAt(hh * HOUR), padT + h + 14);
-        }
-
-        // Mittellinie
-        ctx.strokeStyle = tc.mid;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(padL + w, midY); ctx.stroke();
-
-        // Seitenbeschriftung wie im Zeitstrahl
-        ctx.fillStyle = tc.label;
-        ctx.textAlign = "left";
-        ctx.font = "10px system-ui, sans-serif";
-        ctx.fillText(labels.up + " ▲", padL + 2, midY - 4);
-        ctx.fillText(labels.down + " ▼", padL + 2, midY + 12);
-      }
-
-      // Legende: ein Eintrag pro Vergleichstag mit Linienmuster
-      function statsDrawDayLegend(g, tc, tags) {
-        const { ctx, padL, w, rect } = g;
-        ctx.font = "10px system-ui, sans-serif";
-        ctx.textAlign = "left";
-        tags.forEach((ymd, i) => {
-          const x = padL + i * 66;
-          if (x > padL + w - 58) return;
-          const isToday = isSameDay(parseYmdStrict(ymd), Date.now());
-          ctx.strokeStyle = isToday ? tc.left : tc.right;
-          ctx.globalAlpha = isToday ? 1 : 0.55;
-          ctx.lineWidth = 2;
-          ctx.setLineDash(STATS_DASHES[i % STATS_DASHES.length]);
-          ctx.beginPath();
-          ctx.moveTo(x, rect.height - 12); ctx.lineTo(x + 14, rect.height - 12);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = tc.text;
-          ctx.fillText(dayLabel(parseYmdStrict(ymd)), x + 17, rect.height - 9);
-        });
-      }
-
-      // ---- Diagramm 1: kumulierte Stillzeit, Tagevergleich, gespiegelt ----
-
-      function drawMirrorCumul(now) {
-        ensureStatsTags();
-        const g = prepStatsCanvas();
-        if (!g) return;
-        const tc = themeColors();
-        statsClearBg(g, tc);
-
-        const tags = statsTagsSorted();
-        if (tags.length < 2) {
-          statsHint(g, tc, "Bitte mindestens 2 Tage zum Vergleich auswählen");
-          return;
-        }
-
-        const session = selectedSeries();
-        const dayMs = 24 * HOUR;
-        const days = [];
-        let maxL = 1, maxR = 1;
-
-        for (const ymd of tags) {
-          const dayStart = parseYmdStrict(ymd);
-          const dayEnd = dayStart + dayMs;
-          const isToday = dayStart <= now && now < dayEnd;
-          const clipEnd = isToday ? Math.min(dayMs, now - dayStart) : dayMs;
-
-          const curves = {};
-          for (const side of ["left", "right"]) {
-            const feeds = entries(session)
-              .filter(e => e.end !== null && e.end > dayStart && e.start < dayEnd && e.side === side)
-              .sort((a, b) => a.start - b.start);
-            const pts = [{ ms: 0, cum: 0 }];
-            let cum = 0;
-            for (const e of feeds) {
-              const s = Math.max(0, e.start - dayStart);
-              const t = Math.min(clipEnd, e.end - dayStart);
-              if (t <= s) continue;
-              pts.push({ ms: s, cum });          // Plateau bis zum Start
-              cum += t - s;
-              pts.push({ ms: t, cum });          // Anstieg über die Stillzeit
-            }
-            pts.push({ ms: clipEnd, cum });
-            curves[side] = pts;
-            if (side === "left") maxL = Math.max(maxL, cum);
-            else maxR = Math.max(maxR, cum);
-          }
-          days.push({ ymd, isToday, curves });
-        }
-
-        const midY = g.padT + g.h / 2;
-        const xAt = ms => g.padL + (ms / dayMs) * g.w;
-        const yUp = v => midY - (v / maxL) * (midY - g.padT);
-        const yDown = v => midY + (v / maxR) * (g.padT + g.h - midY);
-
-        statsDrawMirrorFrame(
-          g, tc, midY, maxL, maxR,
-          { up: "Links", down: "Rechts" }
-        );
-
-        // eine Kurve oben (links) + gespiegelt unten (rechts) pro Vergleichstag
-        days.forEach((d, i) => {
-          const dash = STATS_DASHES[i % STATS_DASHES.length];
-          const alpha = d.isToday ? 1 : 0.55;
-          const width = d.isToday ? 2.5 : 1.8;
-
-          for (const [side, yFn, color] of [
-            ["left", yUp, tc.left],
-            ["right", yDown, tc.right]
-          ]) {
-            g.ctx.strokeStyle = color;
-            g.ctx.globalAlpha = alpha;
-            g.ctx.lineWidth = width;
-            g.ctx.setLineDash(dash);
-            g.ctx.beginPath();
-            d.curves[side].forEach((p, k) => {
-              const x = xAt(p.ms), y = yFn(p.cum);
-              if (k === 0) g.ctx.moveTo(x, y); else g.ctx.lineTo(x, y);
-            });
-            g.ctx.stroke();
-            g.ctx.setLineDash([]);
-            g.ctx.globalAlpha = 1;
-          }
-        });
-
-        statsDrawDayLegend(g, tc, tags);
-
-        if (maxL <= 1 && maxR <= 1) {
-          statsHint(g, tc, "Keine Stillzeiten an den ausgewählten Tagen");
-        }
-      }
-
-      // ---- Diagramm 2: Abstände über den Tag, gespiegelt ----
-
-      function dayStepPts(times, dayStart, clipEnd) {
-        // Treppenkurve: Intervall i gilt ab Zeitpunkt i bis zum nächsten
-        const steps = [];
-        for (let i = 1; i < times.length; i++) {
-          const from = Math.max(0, times[i] - dayStart);
-          const to = Math.min(clipEnd, (i + 1 < times.length ? times[i + 1] - dayStart : clipEnd));
-          if (to <= from) continue;
-          steps.push({ from, to, val: times[i] - times[i - 1] });
-        }
-        return steps;
-      }
-
-      function drawMirrorGaps(now) {
-        ensureStatsTags();
-        const g = prepStatsCanvas();
-        if (!g) return;
-        const tc = themeColors();
-        statsClearBg(g, tc);
-
-        const tags = statsTagsSorted();
-        if (tags.length < 2) {
-          statsHint(g, tc, "Bitte mindestens 2 Tage zum Vergleich auswählen");
-          return;
-        }
-
-        const session = selectedSeries();
-        const dayMs = 24 * HOUR;
-        const days = [];
-        let maxFeed = 1, maxWick = 1;
-
-        for (const ymd of tags) {
-          const dayStart = parseYmdStrict(ymd);
-          const dayEnd = dayStart + dayMs;
-          const isToday = dayStart <= now && now < dayEnd;
-          const clipEnd = isToday ? Math.min(dayMs, now - dayStart) : dayMs;
-
-          const feedTimes = entries(session)
-            .filter(e => e.start >= dayStart && e.start < dayEnd)
-            .map(e => e.start).sort((a, b) => a - b);
-          const wickTimes = eventsOf(session)
-            .filter(ev => ev.type === "wickeln" && ev.at >= dayStart && ev.at < dayEnd)
-            .map(ev => ev.at).sort((a, b) => a - b);
-
-          const feedSteps = dayStepPts(feedTimes, dayStart, clipEnd);
-          const wickSteps = dayStepPts(wickTimes, dayStart, clipEnd);
-
-          for (const s of feedSteps) maxFeed = Math.max(maxFeed, s.val);
-          for (const s of wickSteps) maxWick = Math.max(maxWick, s.val);
-
-          days.push({ ymd, isToday, feedSteps, wickSteps });
-        }
-
-        const midY = g.padT + g.h / 2;
-        const xAt = ms => g.padL + (ms / dayMs) * g.w;
-        const yUp = v => midY - (v / maxFeed) * (midY - g.padT);
-        const yDown = v => midY + (v / maxWick) * (g.padT + g.h - midY);
-
-        statsDrawMirrorFrame(
-          g, tc, midY, maxFeed, maxWick,
-          { up: "Stillabstand", down: "Wickelabstand" }
-        );
-
-        days.forEach((d, i) => {
-          const dash = STATS_DASHES[i % STATS_DASHES.length];
-          const alpha = d.isToday ? 1 : 0.55;
-          const width = d.isToday ? 2.5 : 1.8;
-
-          for (const [steps, yFn, color] of [
-            [d.feedSteps, yUp, tc.left],
-            [d.wickSteps, yDown, tc.right]
-          ]) {
-            if (!steps.length) continue;
-            g.ctx.strokeStyle = color;
-            g.ctx.fillStyle = color;
-            g.ctx.globalAlpha = alpha;
-            g.ctx.lineWidth = width;
-            g.ctx.setLineDash(dash);
-            g.ctx.beginPath();
-            steps.forEach(s => {
-              const x1 = xAt(s.from), x2 = xAt(s.to), y = yFn(s.val);
-              g.ctx.moveTo(x1, y); g.ctx.lineTo(x2, y);
-            });
-            g.ctx.stroke();
-            g.ctx.setLineDash([]);
-            // Punkt an jedem Intervall-Beginn
-            steps.forEach(s => {
-              g.ctx.beginPath();
-              g.ctx.arc(xAt(s.from), yFn(s.val), 2.5, 0, Math.PI * 2);
-              g.ctx.fill();
-            });
-            g.ctx.globalAlpha = 1;
-          }
-        });
-
-        statsDrawDayLegend(g, tc, tags);
-
-        if (maxFeed <= 1 && maxWick <= 1) {
-          statsHint(g, tc, "Keine Stillzeiten/Wickeln an den ausgewählten Tagen");
-        }
-      }
-
-      // ---- klassische Tagesmetriken (unverändert weiter genutzt) ----
-
-      function metricData(metric, sideFilter, session, now, days) {
-        const dayCount = days || 7;
-        const dayMs = 24 * HOUR;
-        const daysArr = [];
-        for (let i = dayCount - 1; i >= 0; i--) {
-          const d = new Date(now - i * dayMs);
-          d.setHours(0, 0, 0, 0);
-          daysArr.push(d.getTime());
-        }
-
-        const feeds = entries(session).filter(e => e.end !== null)
-          .sort((a, b) => a.start - b.start);
-        const wick = eventsOf(session).filter(ev => ev.type === "wickeln")
-          .map(ev => ev.at).sort((a, b) => a - b);
-
-        return daysArr.map(start => {
-          const end = start + dayMs;
-          const inDay = feeds.filter(e =>
-            e.start >= start && e.start < end &&
-            (sideFilter === "all" || e.side === sideFilter));
-          const dayFeeds = feeds.filter(e => e.start >= start && e.start < end);
-          const dayWick = wick.filter(t => t >= start && t < end);
-
-          let stillMs = 0;
-          for (const e of inDay) stillMs += e.end - e.start;
-
-          let pauseMs = 0;
-          for (let i = 1; i < dayFeeds.length; i++) {
-            const gap = dayFeeds[i].start - dayFeeds[i - 1].end;
-            if (gap > 0) pauseMs += gap;
-          }
-          let gSum = 0, gN = 0;
-          for (let i = 1; i < inDay.length; i++) { gSum += inDay[i].start - inDay[i - 1].start; gN++; }
-          let wSum = 0, wN = 0;
-          for (let i = 1; i < dayWick.length; i++) { wSum += dayWick[i] - dayWick[i - 1]; wN++; }
-
-          let value = null;
-          if (metric === "still")              value = stillMs;
-          else if (metric === "pause")         value = pauseMs;
-          else if (metric === "abstand")       value = gN ? gSum / gN : null;
-          else if (metric === "wickelabstand") value = wN ? wSum / wN : null;
-
-          return { start, value };
-        });
-      }
-
-      function drawStatsChart(now) {
-        const metric = $("statsMetric").value;
-        if (metric === "tagevergleich")  { drawMirrorCumul(now); return; }
-        if (metric === "abstandsverlauf") { drawMirrorGaps(now); return; }
-
-        const g = prepStatsCanvas();
-        if (!g) return;
-        const { ctx } = g;
-        const sideSel = $("statsSide").value;
-        const sideFilter = sideSel === "links" ? "left" : sideSel === "rechts" ? "right" : "all";
-        const days = Number($("statsRange").value) || 7;
-        const cumul = $("statsCumul").checked;
-        const session = selectedSeries();
-        const data = metricData(metric, sideFilter, session, now, days);
-
-        const tc = themeColors();
-        statsClearBg(g, tc);
-
-        if (cumul) {
-          let acc = 0;
-          for (const d of data) { acc += (d.value || 0); d.value = acc; }
-        }
-
-        const padL = g.padL, padT = g.padT, w = g.w, h = g.h;
-        const max = Math.max(1, ...data.map(d => d.value || 0));
-        const xAt = i => padL + (data.length <= 1 ? w / 2 : (i / (data.length - 1)) * w);
-        const yAt = v => padT + h - (v / max) * h;
-
-        ctx.strokeStyle = tc.grid;
-        ctx.fillStyle = tc.text;
-        ctx.lineWidth = 1;
-        ctx.font = "10px system-ui, sans-serif";
-        ctx.textAlign = "right";
-        for (let i = 0; i <= 4; i++) {
-          const y = padT + h - h * i / 4;
-          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + w, y); ctx.stroke();
-          const val = max * i / 4;
-          const txt = metric === "wickelanzahl"
-            ? String(Math.round(val))
-            : val >= HOUR
-              ? (val / HOUR).toFixed(val % HOUR ? 1 : 0) + " h"
-              : Math.round(val / 60000) + " min";
-          ctx.fillText(txt, padL - 5, y + 3);
-        }
-
-        ctx.textAlign = "center";
-        const step = Math.max(1, Math.ceil(data.length / 6));
-        for (let i = data.length - 1; i >= 0; i -= step) {
-          ctx.fillText(dayLabel(data[i].start), xAt(i), padT + h + 14);
-        }
-
-        ctx.strokeStyle = metric === "wickelabstand" || metric === "wickelanzahl" ? tc.right : tc.left;
-        ctx.lineWidth = 2;
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        let drawn = false;
-        data.forEach((d, i) => {
-          if (d.value === null || d.value === undefined) return;
-          const x = xAt(i), y = yAt(d.value);
-          if (!drawn) { ctx.moveTo(x, y); drawn = true; }
-          else ctx.lineTo(x, y);
-        });
-        if (drawn) ctx.stroke();
-
-        ctx.fillStyle = ctx.strokeStyle;
-        data.forEach((d, i) => {
-          if (d.value === null || d.value === undefined) return;
-          ctx.beginPath();
-          ctx.arc(xAt(i), yAt(d.value), 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        });
-
-        if (!data.some(d => d.value)) {
-          statsHint(g, tc, "Keine Daten im gewählten Zeitraum");
-        }
-      }
-
-      function renderStats(now) {
-        const session = selectedSeries();
-        const today = entries(session).filter(e =>
-          e.end !== null && isSameDay(e.start, now));
-
-        const sideStat = side => {
-          const list = today.filter(e => e.side === side);
-          const total = list.reduce((s, e) => s + (e.end - e.start), 0);
-          return { count: list.length, total: list.length ? fmt(total) : "—" };
-        };
-        const l = sideStat("left"), r = sideStat("right");
-        const grandTotal = today.reduce((s, e) => s + (e.end - e.start), 0);
-        const wickToday = eventsOf(session).filter(ev =>
-          ev.type === "wickeln" && isSameDay(ev.at, now)).length;
-        const noteToday = eventsOf(session).filter(ev =>
-          ev.type === "note" && isSameDay(ev.at, now)).length;
-
-        $("statsBox").innerHTML = `
-          <div class="stat stat-left"><span>Links heute</span><strong>${l.count} × · ${l.total}</strong></div>
-          <div class="stat stat-right"><span>Rechts heute</span><strong>${r.count} × · ${r.total}</strong></div>
-          <div class="stat stat-wickeln"><span>Wickeln heute</span><strong>${wickToday} ×</strong></div>
-          <div class="stat stat-notes"><span>Notizen heute</span><strong>${noteToday}</strong></div>
-          <div class="stat stat-total"><span>Gesamt heute</span><strong>${today.length} × · ${today.length ? fmt(grandTotal) : "—"}</strong></div>
-        `;
-        drawStatsChart(now);
-      }
-
-      $("statsMetric").addEventListener("change", () => drawStatsChart(Date.now()));
-      $("statsSide").addEventListener("change", () => drawStatsChart(Date.now()));
-      $("statsRange").addEventListener("change", () => drawStatsChart(Date.now()));
-      $("statsCumul").addEventListener("change", () => drawStatsChart(Date.now()));
-      $("statsDay").addEventListener("change", () => {
-        const v = $("statsDay").value;
-        if (v) $("statsAddDay").focus();
-      });
-      $("statsAddDay").addEventListener("click", () => {
-        const v = $("statsDay").value;
-        if (!v) { alert("Bitte zuerst ein Datum im Datumsfeld wählen."); return; }
-        if (addStatsTag(v)) $("statsDay").value = "";
-      });
-      $("statsToday").addEventListener("click", () => addStatsTag(ymdLocal(Date.now())));
     // Anti-Flash: Theme setzen, BEVOR die Seite gerendert wird
     // (gleiche Technik wie im Wellen-Tracker)
     (function () {
@@ -1301,53 +744,31 @@
     <div id="extrasBlock">
     <h2>Wickeln &amp; Notizen</h2>
     <section class="card">
-        <summary id="eventsSummary">Einträge anzeigen</summary>
-      <div class="controls">
-        <button class="small-action" id="addWickeln" type="button" style="flex:1">🧷 Wickeln dokumentieren</button>
-      </div>
-      <textarea id="noteText" rows="2" placeholder="Notiz eintragen (z. B. Stillsituation, Befinden) …"></textarea>
-      <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
-	  
-	  
       <details id="eventsDetails" open>
         <summary id="eventsSummary">Einträge anzeigen</summary>
+      </details>
+      <div class="controls">
+        <button class="small-action" id="addWickeln" type="button" style="flex:1">🧷 Wickeln dokumentieren (mit Text)</button>
+      </div>
+      <textarea id="noteText" rows="2" placeholder="Text für Wickeln oder Notiz (optional) …"></textarea>
+
+      <!-- v34: gemeinsamer Sprachnachrichten-Anhang für Wickeln UND Notizen -->
+      <div class="voice-row" id="attachVoiceRow">
+        <button class="small-action voice-record-btn" id="attachVoiceStart" type="button">🎙️ Sprachnachricht aufnehmen</button>
+        <span class="voice-status" id="attachVoiceStatus"></span>
+      </div>
+      <div class="attach-preview" id="attachVoicePreview" hidden></div>
+      <input type="hidden" id="attachVoiceId">
+
+      <button class="small-action" id="addNote" type="button" style="width:100%;margin-top:8px">Notiz speichern</button>
+
       <div class="list" id="eventList"></div>
-      </details>	  
     </section>
 	</div>
 	
 Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
-<!-- =====================================================================
-  STILL-TRACKER v33 — STATISTIK KOMPLETT NEU
-
-  Zwei Schritte zum Einbauen in "stilltracker-v32 better stats.html":
-  Beide Blöcke jeweils KOMPLETT durch den neuen Inhalt ersetzen.
-
-  SCHRITT 1 (HTML):
-  Ersetze den Bereich von  <h2>Statistik</h2>  bis einschließlich
-  der schließenden Klammer des Statistik-<section> (direkt vor
-  <h2>Einstellungen</h2>) durch BLOCK 1.
-
-  SCHRITT 2 (JavaScript):
-  Ersetze den Bereich von  /* ============ Statistik ============ */
-  bis einschließlich der Zeile
-      $("statsDay").addEventListener("change", () => drawStatsChart(Date.now()));
-  durch BLOCK 2.
-
-  Neue Diagramme:
-  - "Kumulierte Stillzeit: Tagevergleich": pro ausgewähltem Tag eine
-    0-24-h-Kurve, Links farblich OBEN, Rechts gespiegelt UNTEN der
-    Mittellinie (wie im Zeitstrahl). Minimum 2, maximal 8 Tage,
-    Tage über Linienmuster + Legende unterscheidbar.
-  - "Abstände über den Tag": Stillabstände oben, Wickelabstände unten,
-    Treppenkurven, pro ausgewähltem Tag, ebenfalls im Tagevergleich.
-  - Tag-Auswahl: Datum in das Datumsfeld wählen, "+ Tag" drücken;
-    Chip antippen entfernt den Tag wieder. "Heute" fügt den heutigen
-    Tag hinzu. Auswahl wird lokal gespeichert.
-===================================================================== -->
 
 
-<!-- ======================= BLOCK 1: HTML ======================== -->
 
 <h2>Statistik</h2>
 <section class="card">
@@ -1682,7 +1103,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       const HOUR = 60 * 60 * 1000;
       const REM_MAX_TONE_BYTES = 2 * 1024 * 1024; // Rohdaten-Grenze für eigenen Ton
       const DIM_DELAY_MS = 20000;                 // v23: Untätigkeit, bevor die Seite abdunkelt
-      const APP_VERSION = 30;
+      const APP_VERSION = 34;
       const VERSION_SEEN_KEY = "still-tracker-seen-version";
 
       function showVersionNotice() {
@@ -2067,6 +1488,171 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         renderFeed(Date.now());
       }
 
+      /* ============ v34: IndexedDB für Sprachnachrichten ============ */
+
+      const VOICE_DB_NAME = "still-tracker-voice";
+      const VOICE_STORE = "voice";
+      let voiceDbPromise = null;
+
+      function voiceDbOpen() {
+        if (!voiceDbPromise) {
+          voiceDbPromise = new Promise((resolve, reject) => {
+            const req = indexedDB.open(VOICE_DB_NAME, 1);
+            req.onupgradeneeded = () => {
+              if (!req.result.objectStoreNames.contains(VOICE_STORE)) {
+                req.result.createObjectStore(VOICE_STORE);
+              }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+        }
+        return voiceDbPromise;
+      }
+
+      async function voiceDbPut(id, blob) {
+        const db = await voiceDbOpen();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(VOICE_STORE, "readwrite");
+          tx.objectStore(VOICE_STORE).put(blob, id);
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      async function voiceDbGet(id) {
+        const db = await voiceDbOpen();
+        return new Promise((resolve, reject) => {
+          const req = db.transaction(VOICE_STORE, "readonly")
+            .objectStore(VOICE_STORE).get(id);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function voiceDbDelete(id) {
+        if (!id) return;
+        try {
+          const db = await voiceDbOpen();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(VOICE_STORE, "readwrite");
+            tx.objectStore(VOICE_STORE).delete(id);
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch { /* egal */ }
+      }
+
+      function makeVoiceId() {
+        return "voice-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+      }
+
+      function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result).split(",").pop());
+          r.onerror = () => reject(r.error);
+          r.readAsDataURL(blob);
+        });
+      }
+
+      function base64ToBlob(b64) {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new Blob([bytes], { type: "audio/webm" });
+      }
+
+      /* ============ v34: Sprachnachricht aufnehmen (Wickeln & Notizen) ============ */
+
+      let attachRecorder = null;
+      let attachChunks = [];
+      let attachStream = null;
+
+      async function startAttachCapture() {
+        if (!navigator.mediaDevices || !window.MediaRecorder) {
+          $("attachVoiceStatus").textContent =
+            "Sprachaufnahme wird von diesem Browser leider nicht unterstützt.";
+          return;
+        }
+        try {
+          attachStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+          attachChunks = [];
+          attachRecorder = new MediaRecorder(attachStream, mime ? { mimeType: mime } : undefined);
+          attachRecorder.ondataavailable = e => {
+            if (e.data && e.data.size) attachChunks.push(e.data);
+          };
+          attachRecorder.onstop = async () => {
+            attachStream.getTracks().forEach(t => t.stop());
+            attachStream = null;
+            const blob = new Blob(attachChunks, { type: "audio/webm" });
+            const id = makeVoiceId();
+            try {
+              await voiceDbPut(id, blob);
+              $("attachVoiceId").value = id;
+              $("attachVoiceStatus").textContent =
+                "Aufnahme gespeichert (" + Math.round(blob.size / 1024) +
+                " KB) – wird an den nächsten Eintrag angehängt.";
+              showAttachPreview(id);
+            } catch (err) {
+              $("attachVoiceStatus").textContent =
+                "Aufnahme konnte nicht gespeichert werden: " + (err?.name || "Fehler");
+            }
+            attachRecorder = null;
+            $("attachVoiceStart").textContent = "🎙️ Sprachnachricht aufnehmen";
+            $("attachVoiceStart").classList.remove("recording");
+          };
+          attachRecorder.start();
+          $("attachVoiceStart").textContent = "⏹️ Aufnahme beenden";
+          $("attachVoiceStart").classList.add("recording");
+          $("attachVoiceStatus").textContent = "Aufnahme läuft …";
+          undim();
+        } catch (err) {
+          attachRecorder = null;
+          $("attachVoiceStatus").textContent =
+            "Mikrofon nicht verfügbar (" + (err?.name || "Fehler") + ").";
+        }
+      }
+
+      function stopAttachCapture() {
+        if (attachRecorder && attachRecorder.state !== "inactive") {
+          attachRecorder.stop();
+        }
+      }
+
+      function clearAttachPending() {
+        $("attachVoiceId").value = "";
+        const prev = $("attachVoicePreview");
+        prev.hidden = true;
+        prev.innerHTML = "";
+      }
+
+      async function showAttachPreview(id) {
+        const prev = $("attachVoicePreview");
+        try {
+          const blob = await voiceDbGet(id);
+          if (!blob) return;
+          prev.hidden = false;
+          prev.innerHTML =
+            'Anhang bereit: <audio controls preload="metadata" style="vertical-align:middle;height:34px"></audio>';
+          prev.querySelector("audio").src = URL.createObjectURL(blob);
+        } catch { prev.hidden = true; }
+      }
+
+      // hängt eine wartende Aufnahme an das Event und räumt auf
+      function attachPendingToEvent(ev) {
+        const id = $("attachVoiceId").value;
+        if (id) ev.audioId = id;
+        clearAttachPending();
+        $("attachVoiceStatus").textContent = "";
+      }
+
+      $("attachVoiceStart").addEventListener("click", () => {
+        if (attachRecorder && attachRecorder.state !== "inactive") stopAttachCapture();
+        else startAttachCapture();
+      });
+
       /* ============ Laden & Migration ============ */
 
       function sanitizeEntry(e) {
@@ -2085,6 +1671,20 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         return out;
       }
 
+      // v34: Wickeln-/Notiz-Einträge bereinigen (jetzt mit audioId)
+      function sanitizeEvent(ev) {
+        if (!ev) return null;
+        const out = {
+          type: ev.type === "wickeln" ? "wickeln" : "note",
+          at: Number.isFinite(ev.at) ? ev.at : null,
+          text: typeof ev.text === "string" ? ev.text : "",
+          title: typeof ev.title === "string" ? ev.title : ""
+        };
+        if (Number.isFinite(ev.origAt)) out.origAt = ev.origAt;
+        if (typeof ev.audioId === "string" && ev.audioId) out.audioId = ev.audioId;
+        return out;
+      }
+
       function normalizeSessions(rawSessions, currentIdRaw) {
         const sessions = (rawSessions || [])
           .filter(s => s && typeof s.id === "string")
@@ -2095,13 +1695,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             finished: Boolean(s.finished),
             view: s.view || null,
             entries: (Array.isArray(s.entries) ? s.entries : []).map(sanitizeEntry).filter(Boolean),
-			events: (Array.isArray(s.events) ? s.events : []).map(ev => ({
-              type: ev.type === "wickeln" ? "wickeln" : "note",
-              at: Number.isFinite(ev.at) ? ev.at : null,
-              text: typeof ev.text === "string" ? ev.text : "",
-              title: typeof ev.title === "string" ? ev.title : "",
-              ...(Number.isFinite(ev.origAt) ? { origAt: ev.origAt } : {})
-            })).filter(ev => ev.at !== null),
+			events: (Array.isArray(s.events) ? s.events : []).map(sanitizeEvent).filter(ev => ev.at !== null),
           }));
         let current = currentIdRaw;
         if (!sessions.some(s => s.id === current)) current = null;
@@ -3038,24 +2632,34 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
 
       function addWickeln() {
         const session = activeSeries();
-        if (eventBlocked(session)) return;
+        if (eventBlocked(session)) { clearAttachPending(); return; }
         undim();
-        session.events.push({ type: "wickeln", at: Date.now(), text: "" });
+        const ev = { type: "wickeln", at: Date.now(), text: ($("noteText").value || "").trim() };
+        attachPendingToEvent(ev);
+        session.events.push(ev);
+        session.events.sort((a, b) => a.at - b.at);
+        $("noteText").value = "";
         scheduleSave();
-        renderFeed(Date.now());
+        renderEvents();
+        drawTimeline(Date.now());
+        $("eventsDetails").open = true;
+        $("eventList").scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
 
       function addNote() {
         const session = activeSeries();
-        if (eventBlocked(session)) { $("noteText").value = ""; return; }
+        if (eventBlocked(session)) { $("noteText").value = ""; clearAttachPending(); return; }
         const text = $("noteText").value.trim();
-        if (!text) { $("noteText").focus(); return; }
+        if (!text && !$("attachVoiceId").value) { $("noteText").focus(); return; }
         undim();
-        session.events.push({ type: "note", at: Date.now(), text });
+        const ev = { type: "note", at: Date.now(), text };
+        attachPendingToEvent(ev);
+        session.events.push(ev);
+        session.events.sort((a, b) => a.at - b.at);
         $("noteText").value = "";
         scheduleSave();
         renderEvents();
-        $("feedDetails").open = false;
+        $("eventsDetails").open = true;
         $("eventList").scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
 
@@ -3114,6 +2718,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         if (!session || !eventsOf(session).includes(ev)) return;
         const name = ev.type === "wickeln" ? "diesen Wickeln-Eintrag" : "diese Notiz";
         if (!confirm(name.charAt(0).toUpperCase() + name.slice(1) + " löschen?")) return;
+        if (ev.audioId) voiceDbDelete(ev.audioId);		
         session.events = session.events.filter(e => e !== ev);
         scheduleSave();
         renderEvents();
@@ -3148,6 +2753,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
                 <div class="feed-detail">${dayLabel(ev.at)} · ${timeOfDay(ev.at)} Uhr · ${agoText(ev.at, Date.now())}</div>
                 ${ev.origAt !== undefined ? `<div class="feed-detail feed-orig">Ursprung: ${dayLabel(ev.origAt)} · ${timeOfDay(ev.origAt)} Uhr</div>` : ""}				
                 ${ev.text ? `<div class="feed-detail feed-note" style="white-space:pre-wrap">📝 ${escapeHtml(ev.text)}</div>` : ""}
+                ${ev.audioId ? `<audio class="voice-attach" controls preload="metadata" data-voice="${ev.audioId}"></audio>` : ""}				
               </div>
               <div class="event-actions">${buttons}</div>
             </div>
@@ -3175,6 +2781,13 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             else expandedRows.delete(key);
           });		  
         });
+        // v34: Audio-Blobs in die Player laden
+        host.querySelectorAll("audio[data-voice]").forEach(async a => {
+          try {
+            const blob = await voiceDbGet(a.dataset.voice);
+            if (blob) a.src = URL.createObjectURL(blob);
+          } catch { /* egal */ }
+        });		
       }
 
       $("addWickeln").addEventListener("click", addWickeln);
@@ -3665,9 +3278,384 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       });
 
 
-      /* ============ Statistik ============ */
+      /* ============ Statistik (v34) ============ */
 
-      // Werte pro Tag der letzten 7 Tage für den gewählten Graphen
+      // ---- Tag-Auswahl für die Tagevergleichs-Diagramme ----
+      const STATS_DAYS_KEY = "still-tracker-stats-days";
+      const STATS_MAX_DAYS = 8;
+      let statsDays = [];
+
+      function ymdLocal(ts) {
+        const d = new Date(ts);
+        const p = n => String(n).padStart(2, "0");
+        return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+      }
+
+      function ymdStart(ymd) {
+        const p = ymd.split("-");
+        return new Date(+p[0], +p[1] - 1, +p[2], 0, 0, 0, 0).getTime();
+      }
+
+      function loadStatsDays() {
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(STATS_DAYS_KEY) || "null"); }
+        catch { saved = null; }
+        if (Array.isArray(saved)) {
+          statsDays = saved
+            .filter(v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v))
+            .slice(0, STATS_MAX_DAYS);
+        }
+        if (statsDays.length < 2) {
+          statsDays = [ymdLocal(Date.now() - 24 * HOUR), ymdLocal(Date.now())];
+        }
+        saveStatsDays();
+        renderStatsTags();
+      }
+
+      function saveStatsDays() {
+        try { localStorage.setItem(STATS_DAYS_KEY, JSON.stringify(statsDays)); }
+        catch { /* egal */ }
+      }
+
+      function addStatsTag(ymd) {
+        if (!ymd || statsDays.includes(ymd)) return false;
+        if (statsDays.length >= STATS_MAX_DAYS) {
+          alert("Maximal " + STATS_MAX_DAYS + " Tage – bitte zuerst einen Chip entfernen.");
+          return false;
+        }
+        statsDays.push(ymd);
+        statsDays.sort();
+        saveStatsDays();
+        renderStatsTags();
+        drawStatsChart(Date.now());
+        return true;
+      }
+
+      function removeStatsTag(ymd) {
+        if (statsDays.length <= 2) {
+          alert("Es müssen mindestens 2 Tage ausgewählt bleiben.");
+          return;
+        }
+        statsDays = statsDays.filter(d => d !== ymd);
+        saveStatsDays();
+        renderStatsTags();
+        drawStatsChart(Date.now());
+      }
+
+      function renderStatsTags() {
+        const host = $("statsTags");
+        if (host) {
+          host.innerHTML = statsDays.map(d =>
+            `<button class="stats-tag" type="button" data-stats-tag="${d}">${d} ✕</button>`).join("");
+          host.querySelectorAll("[data-stats-tag]").forEach(btn => {
+            btn.addEventListener("click", () => removeStatsTag(btn.dataset.statsTag));
+          });
+        }
+        const note = $("statsTagNote");
+        if (note) note.textContent =
+          statsDays.length + " Tag(e) ausgewählt (2–" + STATS_MAX_DAYS +
+          ") – Chip antippen entfernt den Tag.";
+      }
+
+      // ---- Canvas vorbereiten ----
+      function statsCanvas() {
+        const canvas = $("statsChart");
+        const ctx = canvas.getContext("2d");
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return null;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * dpr));
+        canvas.height = Math.max(1, Math.round(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { canvas, ctx, rect, w: rect.width, h: rect.height };
+      }
+
+      // Linienmuster pro Tag (heute = durchgezogen & kräftig)
+      function statsPattern(idx, isToday) {
+        const dashes = [[], [6, 4], [2, 4], [8, 3, 2, 3], [4, 6, 10, 6],
+                        [2, 5, 8, 5], [10, 4], [3, 3]];
+        return {
+          dash: dashes[idx % dashes.length],
+          width: isToday ? 2.5 : 1.5,
+          alpha: isToday ? 1 : Math.max(0.3, 0.85 - idx * 0.09)
+        };
+      }
+
+      function fmtMsAxis(ms) {
+        return ms >= HOUR
+          ? (ms / HOUR).toFixed(ms % HOUR ? 1 : 0) + " h"
+          : Math.round(ms / 60000) + " min";
+      }
+
+      // ---- kumulierte Stillzeit je Tag (Spiegelkurven) ----
+      function cumulCurveFor(session, dayStart, dayEnd, side, capTs) {
+        const feeds = entries(session)
+          .filter(e => e.end !== null && e.end > dayStart && e.start < dayEnd && e.side === side)
+          .sort((a, b) => a.start - b.start);
+        const pts = [{ ms: 0, cum: 0 }];
+        let cum = 0;
+        for (const e of feeds) {
+          const s = Math.max(0, e.start - dayStart);
+          const t = Math.min(dayEnd, e.end) - dayStart;
+          if (t <= s) continue;
+          pts.push({ ms: s, cum });
+          cum += t - s;
+          pts.push({ ms: t, cum });
+        }
+        pts.push({ ms: Math.min(24 * HOUR, (capTs ?? dayEnd) - dayStart), cum });
+        return pts;
+      }
+
+      // ---- Diagramm 1: Kumulierte Stillzeit, L oben / R unten ----
+      function drawMirrorCumul(now) {
+        const setup = statsCanvas();
+        if (!setup) return;
+        const { ctx, rect, w, h } = setup;
+        const tc = themeColors();
+        const dayMs = 24 * HOUR;
+        const session = selectedSeries();
+        const todayYmd = ymdLocal(now);
+
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.fillStyle = tc.bg;
+        ctx.fillRect(0, 0, rect.width, rect.height);
+
+        const padL = 46, padR = 10, padT = 14, padB = 44;
+        const plotW = w - padL - padR, plotH = h - padT - padB;
+        const midY = padT + plotH / 2;
+
+        const days = statsDays.map(ymd => {
+          const start = ymdStart(ymd);
+          return { ymd, start, end: start + dayMs, isToday: ymd === todayYmd };
+        }).filter(d => d.start <= now);
+
+        let maxYTop = 1, maxYBot = 1;
+        for (const d of days) {
+          const cap = d.isToday ? now : null;
+          d.lPts = cumulCurveFor(session, d.start, d.end, "left", cap);
+          d.rPts = cumulCurveFor(session, d.start, d.end, "right", cap);
+          maxYTop = Math.max(maxYTop, ...d.lPts.map(p => p.cum));
+          maxYBot = Math.max(maxYBot, ...d.rPts.map(p => p.cum));
+        }
+
+        const xAt = ms => padL + (ms / dayMs) * plotW;
+        const yTop = v => midY - 6 - (v / maxYTop) * (plotH / 2 - 10);
+        const yBot = v => midY + 6 + (v / maxYBot) * (plotH / 2 - 10);
+
+        // Gitter + Achsen
+        ctx.strokeStyle = tc.grid;
+        ctx.fillStyle = tc.text;
+        ctx.lineWidth = 1;
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        for (let j = 0; j <= 2; j++) {
+          let y = midY - 6 - (plotH / 2 - 10) * j / 2;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+          ctx.fillText(fmtMsAxis(maxYTop * j / 2), padL - 5, y + 3);
+          y = midY + 6 + (plotH / 2 - 10) * j / 2;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+          ctx.fillText(fmtMsAxis(maxYBot * j / 2), padL - 5, y + 3);
+        }
+        ctx.textAlign = "center";
+        for (let hh = 0; hh <= 24; hh += 3) {
+          ctx.fillText(String(hh), xAt(hh * HOUR), padT + plotH + 16);
+        }
+        ctx.fillText("Uhr", padL + plotW / 2, padT + plotH + 30);
+
+        ctx.strokeStyle = tc.mid;
+        ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(padL + plotW, midY); ctx.stroke();
+        ctx.fillStyle = tc.label;
+        ctx.textAlign = "left";
+        ctx.fillText("Links ▲", padL + 2, midY - 8);
+        ctx.fillText("Rechts ▼", padL + 2, midY + 14);
+
+        days.forEach((d, idx) => {
+          const pat = statsPattern(idx, d.isToday);
+          ctx.globalAlpha = pat.alpha;
+          ctx.lineWidth = pat.width;
+          ctx.setLineDash(pat.dash);
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = tc.left;
+          ctx.beginPath();
+          d.lPts.forEach((p, k) => {
+            const x = xAt(p.ms), y = yTop(p.cum);
+            if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.strokeStyle = tc.right;
+          ctx.beginPath();
+          d.rPts.forEach((p, k) => {
+            const x = xAt(p.ms), y = yBot(p.cum);
+            if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+        });
+
+        // Legende
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        days.forEach((d, idx) => {
+          const x = padL + idx * 70;
+          if (x > padL + plotW - 66) return;
+          const pat = statsPattern(idx, d.isToday);
+          ctx.strokeStyle = tc.text;
+          ctx.globalAlpha = pat.alpha;
+          ctx.lineWidth = pat.width;
+          ctx.setLineDash(pat.dash);
+          ctx.beginPath();
+          ctx.moveTo(x, rect.height - 8);
+          ctx.lineTo(x + 14, rect.height - 8);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = tc.text;
+          ctx.fillText(d.ymd.slice(5) + (d.isToday ? " (heute)" : ""),
+            x + 17, rect.height - 5);
+        });
+      }
+
+      // ---- Abstände (Start-zu-Start) als Treppenkurven ----
+      function gapStepsFor(times, dayStart, capTs) {
+        const t = times
+          .filter(x => x >= dayStart && x < dayStart + 24 * HOUR)
+          .sort((a, b) => a - b);
+        const pts = [];
+        for (let i = 1; i < t.length; i++) {
+          pts.push({ ms: t[i - 1] - dayStart, v: t[i] - t[i - 1], endMs: t[i] - dayStart });
+        }
+        if (t.length) {
+          const last = t[t.length - 1];
+          const cap = Math.min(capTs, dayStart + 24 * HOUR);
+          if (cap > last) {
+            pts.push({ ms: last - dayStart, v: cap - last, endMs: cap - dayStart, open: true });
+          }
+        }
+        return pts;
+      }
+
+      // ---- Diagramm 2: Abstände über den Tag (Stillen oben / Wickeln unten) ----
+      function drawMirrorGaps(now) {
+        const setup = statsCanvas();
+        if (!setup) return;
+        const { ctx, rect, w, h } = setup;
+        const tc = themeColors();
+        const dayMs = 24 * HOUR;
+        const session = selectedSeries();
+        const todayYmd = ymdLocal(now);
+
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.fillStyle = tc.bg;
+        ctx.fillRect(0, 0, rect.width, rect.height);
+
+        const padL = 46, padR = 10, padT = 14, padB = 44;
+        const plotW = w - padL - padR, plotH = h - padT - padB;
+        const midY = padT + plotH / 2;
+
+        const days = statsDays.map(ymd => {
+          const start = ymdStart(ymd);
+          return { ymd, start, end: start + dayMs, isToday: ymd === todayYmd };
+        }).filter(d => d.start <= now);
+
+        let maxTop = HOUR, maxBot = HOUR;
+        for (const d of days) {
+          const cap = d.isToday ? now : d.end;   // heute endet die Kurve bei „jetzt“
+          const starts = entries(session)
+            .filter(e => e.start >= d.start && e.start < d.end)
+            .map(e => e.start);
+          const wicks = eventsOf(session)
+            .filter(ev => ev.type === "wickeln" && ev.at >= d.start && ev.at < d.end)
+            .map(ev => ev.at);
+          d.nPts = gapStepsFor(starts, d.start, cap);
+          d.wPts = gapStepsFor(wicks, d.start, cap);
+          maxTop = Math.max(maxTop, ...d.nPts.map(p => p.v));
+          maxBot = Math.max(maxBot, ...d.wPts.map(p => p.v));
+        }
+
+        const xAt = ms => padL + (ms / dayMs) * plotW;
+        const yTop = v => midY - 6 - (v / maxTop) * (plotH / 2 - 10);
+        const yBot = v => midY + 6 + (v / maxBot) * (plotH / 2 - 10);
+
+        // Gitter + Achsen
+        ctx.strokeStyle = tc.grid;
+        ctx.fillStyle = tc.text;
+        ctx.lineWidth = 1;
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        for (let j = 0; j <= 2; j++) {
+          let y = midY - 6 - (plotH / 2 - 10) * j / 2;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+          ctx.fillText(fmtMsAxis(maxTop * j / 2), padL - 5, y + 3);
+          y = midY + 6 + (plotH / 2 - 10) * j / 2;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+          ctx.fillText(fmtMsAxis(maxBot * j / 2), padL - 5, y + 3);
+        }
+        ctx.textAlign = "center";
+        for (let hh = 0; hh <= 24; hh += 3) {
+          ctx.fillText(String(hh), xAt(hh * HOUR), padT + plotH + 16);
+        }
+        ctx.fillText("Uhr (Tageszeit)", padL + plotW / 2, padT + plotH + 30);
+
+        ctx.strokeStyle = tc.mid;
+        ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(padL + plotW, midY); ctx.stroke();
+        ctx.fillStyle = tc.label;
+        ctx.textAlign = "left";
+        ctx.fillText("Stillabstände ▲", padL + 2, midY - 8);
+        ctx.fillText("Wickelabstände ▼", padL + 2, midY + 14);
+
+        days.forEach((d, idx) => {
+          const drawSet = (pts, color, yFn) => {
+            const pat = statsPattern(idx, d.isToday);
+            ctx.strokeStyle = color;
+            ctx.globalAlpha = pat.alpha;
+            ctx.lineWidth = pat.width;
+            ctx.setLineDash(pat.dash);
+            ctx.beginPath();
+            pts.forEach(p => {
+              ctx.moveTo(xAt(p.ms), yFn(p.v));
+              ctx.lineTo(xAt(p.endMs), yFn(p.v));
+            });
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = color;
+            pts.forEach(p => {
+              ctx.beginPath();
+              ctx.arc(xAt(p.ms), yFn(p.v), 2.2, 0, Math.PI * 2);
+              ctx.fill();
+            });
+            ctx.globalAlpha = 1;
+          };
+          drawSet(d.nPts, tc.left, yTop);
+          drawSet(d.wPts, tc.right, yBot);
+        });
+
+        // Legende
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        days.forEach((d, idx) => {
+          const x = padL + idx * 70;
+          if (x > padL + plotW - 66) return;
+          const pat = statsPattern(idx, d.isToday);
+          ctx.strokeStyle = tc.text;
+          ctx.globalAlpha = pat.alpha;
+          ctx.lineWidth = pat.width;
+          ctx.setLineDash(pat.dash);
+          ctx.beginPath();
+          ctx.moveTo(x, rect.height - 8);
+          ctx.lineTo(x + 14, rect.height - 8);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = tc.text;
+          ctx.fillText(d.ymd.slice(5) + (d.isToday ? " (heute)" : ""),
+            x + 17, rect.height - 5);
+        });
+      }
+
+      // ---- Klassische Metriken (unverändert aus v32) ----
+
+      // Werte pro Tag der letzten N Tage für den gewählten Graphen
       function metricData(metric, sideFilter, session, now, days) {
         const dayCount = days || 7;
         const dayMs = 24 * HOUR;
@@ -3677,7 +3665,6 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
           d.setHours(0, 0, 0, 0);
           daysArr.push(d.getTime());
         }
-        // … ab hier unverändert, aber return daysArr.map(...) statt return days.map(...)
 
         const feeds = entries(session).filter(e => e.end !== null)
           .sort((a, b) => a.start - b.start);
@@ -3695,204 +3682,64 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
           let stillMs = 0;
           for (const e of inDay) stillMs += e.end - e.start;
 
-          // Pausen = Lücken zwischen Ende einer und Start der nächsten Stillzeit (gleicher Tag)
           let pauseMs = 0;
           for (let i = 1; i < dayFeeds.length; i++) {
             const gap = dayFeeds[i].start - dayFeeds[i - 1].end;
             if (gap > 0) pauseMs += gap;
           }
-          // Ø Stillabstand = mittlere Zeit zwischen zwei Starts
           let gSum = 0, gN = 0;
           for (let i = 1; i < inDay.length; i++) { gSum += inDay[i].start - inDay[i - 1].start; gN++; }
-          // Ø Wickelabstand = mittlere Zeit zwischen zwei Wickeln
           let wSum = 0, wN = 0;
           for (let i = 1; i < dayWick.length; i++) { wSum += dayWick[i] - dayWick[i - 1]; wN++; }
 
           let value = null;
-          if (metric === "still")         value = stillMs;
-          else if (metric === "pause")    value = pauseMs;
-          else if (metric === "abstand")  value = gN ? gSum / gN : null;
+          if (metric === "still")              value = stillMs;
+          else if (metric === "pause")         value = pauseMs;
+          else if (metric === "abstand")       value = gN ? gSum / gN : null;
           else if (metric === "wickelabstand") value = wN ? wSum / wN : null;
+          else if (metric === "wickelanzahl")  value = dayWick.length;
 
           return { start, value };
         });
       }
 
-      // v32: Tagesverlauf — pro Tag eine akkumulierte 24-h-Kurve,
-      // alle Kurven im selben Diagramm zum Tagevergleich
-      function drawDayCurves(now, days) {
-        const canvas = $("statsChart");
-        const ctx = canvas.getContext("2d");
-        const rect = canvas.getBoundingClientRect();
-        if (!rect.width) return;
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = Math.max(1, Math.round(rect.width * dpr));
-        canvas.height = Math.max(1, Math.round(rect.height * dpr));
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-        const sideSel = $("statsSide").value;
-        const sideFilter = sideSel === "links" ? "left" : sideSel === "rechts" ? "right" : "all";
-        const session = selectedSeries();
-        const tc = themeColors();
-        const dayMs = 24 * HOUR;
-
-        ctx.clearRect(0, 0, rect.width, rect.height);
-        ctx.fillStyle = tc.bg;
-        ctx.fillRect(0, 0, rect.width, rect.height);
-
-        const padL = 46, padR = 10, padT = 12, padB = 34;
-        const w = rect.width - padL - padR, h = rect.height - padT - padB;
-
-        // Ankerdatum: gewählter Tag oder heute
-        const dayInput = $("statsDay").value;
-        let anchor = now;
-        if (dayInput) {
-          const p = dayInput.split("-");
-          anchor = new Date(+p[0], +p[1] - 1, +p[2], 23, 59, 59, 999).getTime();
-        }
-
-        const curves = [];
-        let yMax = 1;
-        for (let i = days - 1; i >= 0; i--) {
-          const d = new Date(anchor - i * dayMs);
-          d.setHours(0, 0, 0, 0);
-          const dayStart = d.getTime();
-          const dayEnd = dayStart + dayMs;
-          if (dayStart > anchor) continue;              // Zukunft überspringen
-
-          const feeds = entries(session)
-            .filter(e => e.end !== null && e.end > dayStart && e.start < dayEnd &&
-              (sideFilter === "all" || e.side === sideFilter))
-            .sort((a, b) => a.start - b.start);
-
-          const pts = [{ ms: 0, cum: 0 }];
-          let cum = 0;
-          for (const e of feeds) {
-            const s = Math.max(0, e.start - dayStart);
-            const t = Math.min(dayMs, e.end - dayStart);
-            if (t <= s) continue;
-            pts.push({ ms: s, cum });                       // Sprung vorbereitet: Höhe bis Start konstant
-            cum += t - s;
-            pts.push({ ms: t, cum });                       // linearer Anstieg über die Stillzeit
-          }
-          pts.push({ ms: Math.min(dayMs, anchor - dayStart), cum });
-          yMax = Math.max(yMax, cum);
-          curves.push({ dayStart, pts });
-        }
-
-        const xAt = ms => padL + (ms / dayMs) * w;
-        const yAt = v => padT + h - (v / yMax) * h;
-
-        // Gitter + Achsen
-        ctx.strokeStyle = tc.grid;
-        ctx.fillStyle = tc.text;
-        ctx.lineWidth = 1;
-        ctx.font = "10px system-ui, sans-serif";
-        ctx.textAlign = "right";
-        for (let j = 0; j <= 4; j++) {
-          const y = padT + h - h * j / 4;
-          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + w, y); ctx.stroke();
-          const val = yMax * j / 4;
-          ctx.fillText(val >= HOUR
-            ? (val / HOUR).toFixed(val % HOUR ? 1 : 0) + " h"
-            : Math.round(val / 60000) + " min", padL - 5, y + 3);
-        }
-        ctx.textAlign = "center";
-        for (let hh = 0; hh <= 24; hh += 3) {
-          ctx.fillText(hh + " Uhr", xAt(hh * HOUR), padT + h + 14);
-        }
-
-        // Eine Kurve pro Tag: älteste blass, neueste kräftig
-        curves.forEach((c, idx) => {
-          const age = curves.length - 1 - idx;              // 0 = heute
-          const isToday = c.dayStart + dayMs > anchor;
-          ctx.strokeStyle = isToday ? tc.left : tc.right;
-          ctx.globalAlpha = isToday ? 1 : Math.max(0.15, 0.55 - age * 0.06);
-          ctx.lineWidth = isToday ? 2.5 : 1.5;
-          ctx.lineJoin = "round";
-          ctx.beginPath();
-          c.pts.forEach((p, k) => {
-            const x = xAt(p.ms), y = yAt(p.cum);
-            if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-          });
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-        });
-
-        // Tagesnamen der Kurven als kleine Legende unter dem Graphen
-        ctx.textAlign = "left";
-        ctx.font = "10px system-ui, sans-serif";
-        curves.forEach((c, idx) => {
-          const lbl = dayLabel(c.dayStart);
-          const x = padL + idx * 62;
-          if (x > padL + w - 60) return;
-          const age = curves.length - 1 - idx;
-          const isToday = c.dayStart + dayMs > anchor;
-          ctx.fillStyle = isToday ? tc.left : tc.right;
-          ctx.globalAlpha = isToday ? 1 : Math.max(0.15, 0.55 - age * 0.06);
-          ctx.fillRect(x, rect.height - 8, 8, 3);
-          ctx.fillStyle = tc.text;
-          ctx.fillText(lbl, x + 11, rect.height - 5);
-          ctx.globalAlpha = 1;
-        });
-
-        if (!curves.length) {
-          ctx.fillStyle = tc.text;
-          ctx.font = "12px system-ui, sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText("Keine Daten im gewählten Zeitraum", padL + w / 2, padT + h / 2);
-        }
-      }
-
-      function drawStatsChart(now) {
-        const canvas = $("statsChart");
-        const ctx = canvas.getContext("2d");
-        const rect = canvas.getBoundingClientRect();
-        if (!rect.width) return;
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = Math.max(1, Math.round(rect.width * dpr));
-        canvas.height = Math.max(1, Math.round(rect.height * dpr));
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const metric = $("statsMetric").value;
-        if (metric === "tagesverlauf") {
-          drawDayCurves(now, Number($("statsRange").value) || 7);
-          return;
-        }		
+      function drawClassicChart(now) {
+        const setup = statsCanvas();
+        if (!setup) return;
+        const { ctx, rect, w, h } = setup;
         const sideSel = $("statsSide").value;
         const sideFilter = sideSel === "links" ? "left" : sideSel === "rechts" ? "right" : "all";
         const days = Number($("statsRange").value) || 7;
         const cumul = $("statsCumul").checked;
         const session = selectedSeries();
-        const data = metricData(metric, sideFilter, session, now, days);
+        const data = metricData($("statsMetric").value, sideFilter, session, now, days);
 
         const tc = themeColors();
         ctx.clearRect(0, 0, rect.width, rect.height);
         ctx.fillStyle = tc.bg;
         ctx.fillRect(0, 0, rect.width, rect.height);
 
-        // Kumulation: laufende Summe über den gewählten Zeitraum
         if (cumul) {
           let acc = 0;
           for (const d of data) { acc += (d.value || 0); d.value = acc; }
         }
 
         const padL = 46, padR = 10, padT = 12, padB = 34;
-        const w = rect.width - padL - padR, h = rect.height - padT - padB;
+        const pw = rect.width - padL - padR, ph = rect.height - padT - padB;
         const max = Math.max(1, ...data.map(d => d.value || 0));
-        const xAt = i => padL + (data.length <= 1 ? w / 2 : (i / (data.length - 1)) * w);
-        const yAt = v => padT + h - (v / max) * h;
+        const xAt = i => padL + (data.length <= 1 ? pw / 2 : (i / (data.length - 1)) * pw);
+        const yAt = v => padT + ph - (v / max) * ph;
 
-        // Gitter + Achsenbeschriftung
         ctx.strokeStyle = tc.grid;
         ctx.fillStyle = tc.text;
         ctx.lineWidth = 1;
         ctx.font = "10px system-ui, sans-serif";
         ctx.textAlign = "right";
         for (let i = 0; i <= 4; i++) {
-          const y = padT + h - h * i / 4;
-          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + w, y); ctx.stroke();
+          const y = padT + ph - ph * i / 4;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
           const val = max * i / 4;
-          const txt = metric === "wickelanzahl"
+          const txt = $("statsMetric").value === "wickelanzahl"
             ? String(Math.round(val))
             : val >= HOUR
               ? (val / HOUR).toFixed(val % HOUR ? 1 : 0) + " h"
@@ -3900,14 +3747,13 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
           ctx.fillText(txt, padL - 5, y + 3);
         }
 
-        // X-Beschriftung: ca. 5–6 Tagesmarken
         ctx.textAlign = "center";
         const step = Math.max(1, Math.ceil(data.length / 6));
         for (let i = data.length - 1; i >= 0; i -= step) {
-          ctx.fillText(dayLabel(data[i].start), xAt(i), padT + h + 14);
+          ctx.fillText(dayLabel(data[i].start), xAt(i), padT + ph + 14);
         }
 
-        // Linie
+        const metric = $("statsMetric").value;
         ctx.strokeStyle = metric === "wickelabstand" || metric === "wickelanzahl" ? tc.right : tc.left;
         ctx.lineWidth = 2;
         ctx.lineJoin = "round";
@@ -3921,7 +3767,6 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         });
         if (drawn) ctx.stroke();
 
-        // Punkte auf die Tageswerte
         ctx.fillStyle = ctx.strokeStyle;
         data.forEach((d, i) => {
           if (d.value === null || d.value === undefined) return;
@@ -3934,11 +3779,19 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
           ctx.fillStyle = tc.text;
           ctx.font = "12px system-ui, sans-serif";
           ctx.textAlign = "center";
-          ctx.fillText("Keine Daten im gewählten Zeitraum", padL + w / 2, padT + h / 2);
+          ctx.fillText("Keine Daten im gewählten Zeitraum", padL + pw / 2, padT + ph / 2);
         }
       }
 
+      function drawStatsChart(now) {
+        const metric = $("statsMetric").value;
+        if (metric === "tagevergleich")   { drawMirrorCumul(now); return; }
+        if (metric === "abstandsverlauf") { drawMirrorGaps(now); return; }
+        drawClassicChart(now);
+      }
+
       function renderStats(now) {
+        loadStatsDays();
         const session = selectedSeries();
         const today = entries(session).filter(e =>
           e.end !== null && isSameDay(e.start, now));
@@ -3969,7 +3822,16 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       $("statsSide").addEventListener("change", () => drawStatsChart(Date.now()));
       $("statsRange").addEventListener("change", () => drawStatsChart(Date.now()));
       $("statsCumul").addEventListener("change", () => drawStatsChart(Date.now()));
-      $("statsDay").addEventListener("change", () => drawStatsChart(Date.now()));	  
+      $("statsDay").addEventListener("change", () => {
+        const v = $("statsDay").value;
+        if (v) $("statsAddDay").focus();
+      });
+      $("statsAddDay").addEventListener("click", () => {
+        const v = $("statsDay").value;
+        if (!v) { alert("Bitte zuerst ein Datum im Datumsfeld wählen."); return; }
+        if (addStatsTag(v)) $("statsDay").value = "";
+      });
+      $("statsToday").addEventListener("click", () => addStatsTag(ymdLocal(Date.now())));
 
       /* ============ Listen ============ */
 
@@ -4273,14 +4135,25 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
 
       /* ============ Export / Import ============ */
 
-      $("exportData").addEventListener("click", () => {
+      $("exportData").addEventListener("click", async () => {
         try {
+          // v34: Sprachnachrichten als Base64 mit in die Sicherung
+          const audios = {};
+          for (const s of series) {
+            for (const ev of (s.events || [])) {
+              if (ev.audioId && !audios[ev.audioId]) {
+                const blob = await voiceDbGet(ev.audioId);
+                if (blob) audios[ev.audioId] = await blobToBase64(blob);
+              }
+            }
+          }
           const payload = {
             app: "still-tracker",
             version: 3,
             exportedAt: new Date().toISOString(),
             currentSide, autoSwitch, theme, reminder,
-            series, currentId
+            series, currentId,
+            audios
           };
           const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
           const url = URL.createObjectURL(blob);
@@ -4305,7 +4178,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         if (!file) return;
 
         const reader = new FileReader();
-        reader.onload = () => {
+        reader.onload = async () => {
           try {
             const data = JSON.parse(reader.result);
             if (!data || data.app !== "still-tracker" || !Array.isArray(data.series)) {
@@ -4336,6 +4209,13 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             const norm = normalizeSessions(data.series, data.currentId);
             series = norm.sessions;
             currentId = norm.current;
+			
+            // v34: Sprachnachrichten aus der Sicherung zurück in die IndexedDB
+            if (data.audios && typeof data.audios === "object") {
+              for (const [id, b64] of Object.entries(data.audios)) {
+                try { await voiceDbPut(id, base64ToBlob(b64)); } catch { /* egal */ }
+              }
+            }			
 
             if (!activeSeries()) {
               const fresh = makeSeries();
