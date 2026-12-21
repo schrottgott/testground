@@ -2784,7 +2784,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
                 ${ev.origAt !== undefined ? `<div class="feed-detail feed-orig">Ursprung: ${dayLabel(ev.origAt)} · ${timeOfDay(ev.origAt)} Uhr</div>` : ""}				
                 ${ev.text ? `<div class="feed-detail feed-note" style="white-space:pre-wrap">📝 ${escapeHtml(ev.text)}</div>` : ""}
                 ${ev.audioId ? `<audio class="voice-attach" controls preload="metadata" data-voice="${ev.audioId}"></audio>` : ""}				
-				hyrateAudioPlayers(host);
+				hydrateAudioPlayers(host);
               </div>
               <div class="event-actions">${buttons}</div>
             </div>
