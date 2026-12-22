@@ -88,8 +88,15 @@
     }
 	
     /* v31: Aktionen nur nach Antippen der Zeile (nur Stillzeiten- & Event-Liste) */
-    #feedList .feed-row .row-buttons, #eventList .event-row .event-actions { display: none; }
+    #feedList .feed-row .row-buttons { display: none; }
     #feedList .feed-row.expanded .row-buttons, #eventList .event-row.expanded .event-actions { display: flex; }
+    #feedList .feed-row.expanded .row-buttons {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+    #feedList .feed-row.expanded .row-buttons button { width: 100%; }	
     #feedList .feed-row, #eventList .event-row { cursor: pointer; }
 
     * { box-sizing: border-box; }
@@ -588,8 +595,18 @@
       resize: vertical;
     }
 
-    .event-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-    .event-row { align-items: flex-start; }
+    .event-actions {
+      display: none;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      flex: 0 0 auto;
+      min-width: 120px;
+    }
+    #eventList .event-row.expanded .event-actions { display: flex; }
+    .event-actions button { width: 100%; }	
+    .feed-row { align-items: flex-start; }
+    .feed-info { flex: 1 1 auto; }
     .event-badge {
       display: inline-block;
       min-width: 22px;
@@ -1555,12 +1572,17 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         if (url) { URL.revokeObjectURL(url); voiceUrlCache.delete(id); }
       }
 
-      async function hydrateAudioPlayers(root) {
+      function hydrateAudioPlayers(root) {
         root.querySelectorAll("audio[data-voice]").forEach(async a => {
-          const url = await voiceUrlFor(a.dataset.voice);
-          if (url && a.src !== url) a.src = url;
+          const id = a.dataset.voice;
+          if (!id) return;
+          // already resolved URL → sofort setzen (kein Warten)
+          const cached = voiceUrlCache.get(id);
+          if (cached) { if (a.src !== cached) a.src = cached; return; }
+          const url = await voiceUrlFor(id);
+          if (url && a.getAttribute("src") !== url) a.src = url;
         });
-      }	  
+      }  
 
       async function voiceDbDelete(id) {
         if (!id) return;
@@ -2757,15 +2779,16 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         const session = selectedSeries();
         const allEvents = eventsOf(session).slice().sort((a, b) => b.at - a.at);
         const limit = Math.min(allEvents.length, listLimits.events);
-        const list = allEvents.slice(0, limit);
-		$("eventsSummary").textContent = `Einträge anzeigen (${list.length})`;	
+        const list = allEvents.slice(0, limit);        
+		$("eventsSummary").textContent = `Einträge anzeigen (${allEvents.length})`;
         const blocked = eventBlocked(session);
 
         if (!list.length) {
           host.innerHTML = '<div class="empty">Noch keine Wickeln-Einträge oder Notizen.</div>';
           return;
         }
-
+		
+        const playingId = window.__voicePlayingId || "";
         host.innerHTML = list.map(ev => {
           const title = ev.type === "note" ? escapeHtml(noteTitle(ev, session))
                                            : "Wickeln";
@@ -2783,8 +2806,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
                 <div class="feed-detail">${dayLabel(ev.at)} · ${timeOfDay(ev.at)} Uhr · ${agoText(ev.at, Date.now())}</div>
                 ${ev.origAt !== undefined ? `<div class="feed-detail feed-orig">Ursprung: ${dayLabel(ev.origAt)} · ${timeOfDay(ev.origAt)} Uhr</div>` : ""}				
                 ${ev.text ? `<div class="feed-detail feed-note" style="white-space:pre-wrap">📝 ${escapeHtml(ev.text)}</div>` : ""}
-                ${ev.audioId ? `<audio class="voice-attach" controls preload="metadata" data-voice="${ev.audioId}"></audio>` : ""}				
-				hydrateAudioPlayers(host);
+                ${ev.audioId ? `<audio class="voice-attach" controls preload="metadata" data-voice="${ev.audioId}"></audio>` : ""}		
               </div>
               <div class="event-actions">${buttons}</div>
             </div>
@@ -2814,6 +2836,15 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         });
         // v34: Audio-Blobs in die Player laden
         hydrateAudioPlayers(host);
+        // v35: laufende Wiedergabe nicht durch Re-Render unterbrechen
+        host.querySelectorAll("audio").forEach(a => {
+          a.addEventListener("play", () => {
+            window.__voicePlayingId = a.dataset.voice || "";
+          });
+          a.addEventListener("pause", () => {
+            if (window.__voicePlayingId === (a.dataset.voice || "")) window.__voicePlayingId = "";
+          });
+        });		
         const eventMore = $("eventMore");
         if (eventMore) {
           eventMore.hidden = allEvents.length <= limit;
