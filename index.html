@@ -4399,7 +4399,6 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         renderStats(now);
         renderFeedList();
         renderHistory();
-        renderEvents();
         renderReminderBanner(now);
       }
 
@@ -4453,8 +4452,10 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       fsUpdateBtn();
       resizeGraph();
       renderFeed(Date.now());
+      renderEvents();
       checkReminder(Date.now());
       updateWakeLock();
+	  
 
       window.addEventListener("resize", () => {
         resizeGraph();
