@@ -819,6 +819,9 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       <label style="display:flex;align-items:center;gap:6px;font-size:.86rem">
         <input type="checkbox" id="statsCumul"> kumulativ
       </label>
+	  <label style="display:flex;align-items:center;gap:6px;font-size:.86rem">
+        <input type="checkbox" id="statsOverlay"> überlagert (statt gespiegelt)
+      </label>
     </div>
     <div class="stats-tags" id="statsTags"></div>
     <p class="stats-tag-note" id="statsTagNote"></p>
@@ -1123,7 +1126,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       const HOUR = 60 * 60 * 1000;
       const REM_MAX_TONE_BYTES = 2 * 1024 * 1024; // Rohdaten-Grenze für eigenen Ton
       const DIM_DELAY_MS = 20000;                 // v23: Untätigkeit, bevor die Seite abdunkelt
-      const APP_VERSION = 34;
+      const APP_VERSION = 35;
       const VERSION_SEEN_KEY = "still-tracker-seen-version";
 
       function showVersionNotice() {
@@ -3346,6 +3349,14 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       const STATS_DAYS_KEY = "still-tracker-stats-days";
       const STATS_MAX_DAYS = 8;
       let statsDays = [];
+      let statsOverlay = false;
+      try { statsOverlay = localStorage.getItem("still-tracker-stats-overlay") === "1"; }
+      catch { /* egal */ }
+
+      function saveStatsOverlay() {
+        try { localStorage.setItem("still-tracker-stats-overlay", statsOverlay ? "1" : "0"); }
+        catch { /* egal */ }
+      }	  
 
       function ymdLocal(ts) {
         const d = new Date(ts);
@@ -3577,6 +3588,125 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             x + 17, rect.height - 5);
         });
       }
+	  
+      // zwei Kurven (Links + Rechts) zu einer Gesamtkurve vereinen
+      function mergeCurves(a, b) {
+        if (!a.length) return b.slice();
+        if (!b.length) return a.slice();
+        const pts = [];
+        let ia = 0, ib = 0, ca = 0, cb = 0;
+        const allMs = Array.from(new Set([...a.map(p => p.ms), ...b.map(p => p.ms)])).sort((x, y) => x - y);
+        for (const ms of allMs) {
+          while (ia < a.length && a[ia].ms <= ms) { ca = a[ia].cum; ia++; }
+          while (ib < b.length && b[ib].ms <= ms) { cb = b[ib].cum; ib++; }
+          pts.push({ ms, cum: ca + cb });
+        }
+        return pts;
+      }
+
+      function statsLegend(ctx, days, padL, plotW, height, tc) {
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        days.forEach((d, idx) => {
+          const x = padL + idx * 70;
+          if (x > padL + plotW - 66) return;
+          const pat = statsPattern(idx, d.isToday);
+          ctx.strokeStyle = tc.text;
+          ctx.globalAlpha = pat.alpha;
+          ctx.lineWidth = pat.width;
+          ctx.setLineDash(pat.dash);
+          ctx.beginPath();
+          ctx.moveTo(x, height - 8);
+          ctx.lineTo(x + 14, height - 8);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = tc.text;
+          ctx.fillText(d.ymd.slice(5) + (d.isToday ? " (heute)" : ""), x + 17, height - 5);
+        });
+      }
+
+      function statsNoData(ctx, days, tc, padL, plotW, padT, plotH) {
+        const any = days.some(d => (d.lPts && d.lPts.some(p => p.cum > 0)) ||
+                                   (d.rPts && d.rPts.some(p => p.cum > 0)) ||
+                                   (d.nPts && d.nPts.length) || (d.wPts && d.wPts.length));
+        if (any) return;
+        ctx.fillStyle = tc.text;
+        ctx.font = "12px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Keine Daten im gewählten Zeitraum", padL + plotW / 2, padT + plotH / 2);
+      }	  
+	  
+      // ---- Überlagerte Darstellung: alle Tageskurven in einem Achsenfeld ----
+      function drawOverlayCumul(now) {
+        const setup = statsCanvas();
+        if (!setup) return;
+        const { ctx, rect, w, h } = setup;
+        const tc = themeColors();
+        const dayMs = 24 * HOUR;
+        const session = selectedSeries();
+        const todayYmd = ymdLocal(now);
+
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.fillStyle = tc.bg;
+        ctx.fillRect(0, 0, rect.width, rect.height);
+
+        const padL = 46, padR = 10, padT = 14, padB = 44;
+        const plotW = w - padL - padR, plotH = h - padT - padB;
+
+        const days = statsDays.map(ymd => {
+          const start = ymdStart(ymd);
+          return { ymd, start, end: start + dayMs, isToday: ymd === todayYmd };
+        }).filter(d => d.start <= now);
+
+        let maxY = 1;
+        for (const d of days) {
+          const cap = d.isToday ? now : null;
+          d.lPts = cumulCurveFor(session, d.start, d.end, "left", cap);
+          d.rPts = cumulCurveFor(session, d.start, d.end, "right", cap);
+          // Überlagerung: kumulierte Gesamtstillzeit = Links + Rechts
+          d.totalPts = mergeCurves(d.lPts, d.rPts);
+          maxY = Math.max(maxY, ...d.totalPts.map(p => p.cum));
+        }
+
+        const xAt = ms => padL + (ms / dayMs) * plotW;
+        const yAt = v => padT + plotH - (v / maxY) * plotH;
+
+        ctx.strokeStyle = tc.grid;
+        ctx.fillStyle = tc.text;
+        ctx.lineWidth = 1;
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        for (let j = 0; j <= 4; j++) {
+          const y = padT + plotH - plotH * j / 4;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+          ctx.fillText(fmtMsAxis(maxY * j / 4), padL - 5, y + 3);
+        }
+        ctx.textAlign = "center";
+        for (let hh = 0; hh <= 24; hh += 3) {
+          ctx.fillText(String(hh), xAt(hh * HOUR), padT + plotH + 16);
+        }
+        ctx.fillText("Uhr", padL + plotW / 2, padT + plotH + 30);
+
+        days.forEach((d, idx) => {
+          const pat = statsPattern(idx, d.isToday);
+          ctx.globalAlpha = pat.alpha;
+          ctx.lineWidth = pat.width;
+          ctx.setLineDash(pat.dash);
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = tc.left;
+          ctx.beginPath();
+          d.totalPts.forEach((p, k) => {
+            const x = xAt(p.ms), y = yAt(p.cum);
+            if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+        });
+        statsLegend(ctx, days, padL, plotW, rect.height, tc);
+        statsNoData(ctx, days, tc, padL, plotW, padT, plotH);
+      }	  
 
       // ---- Abstände (Start-zu-Start) als Treppenkurven ----
       function gapStepsFor(times, dayStart, capTs) {
@@ -3714,6 +3844,82 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             x + 17, rect.height - 5);
         });
       }
+	  
+      // ---- Überlagert: Abstände (Stillen/Wickeln) in einem Achsenfeld ----
+      function drawOverlayGaps(now) {
+        const setup = statsCanvas();
+        if (!setup) return;
+        const { ctx, rect, w, h } = setup;
+        const tc = themeColors();
+        const dayMs = 24 * HOUR;
+        const session = selectedSeries();
+        const todayYmd = ymdLocal(now);
+
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.fillStyle = tc.bg;
+        ctx.fillRect(0, 0, rect.width, rect.height);
+
+        const padL = 46, padR = 10, padT = 14, padB = 44;
+        const plotW = w - padL - padR, plotH = h - padT - padB;
+
+        const days = statsDays.map(ymd => {
+          const start = ymdStart(ymd);
+          return { ymd, start, end: start + dayMs, isToday: ymd === todayYmd };
+        }).filter(d => d.start <= now);
+
+        let maxY = HOUR;
+        for (const d of days) {
+          const cap = d.isToday ? now : d.end;
+          const starts = entries(session)
+            .filter(e => e.start >= d.start && e.start < d.end).map(e => e.start);
+          const wicks = eventsOf(session)
+            .filter(ev => ev.type === "wickeln" && ev.at >= d.start && ev.at < d.end).map(ev => ev.at);
+          d.nPts = gapStepsFor(starts, d.start, cap);
+          d.wPts = gapStepsFor(wicks, d.start, cap);
+          maxY = Math.max(maxY, ...d.nPts.map(p => p.v), ...d.wPts.map(p => p.v));
+        }
+
+        const xAt = ms => padL + (ms / dayMs) * plotW;
+        const yAt = v => padT + plotH - (v / maxY) * plotH;
+
+        ctx.strokeStyle = tc.grid;
+        ctx.fillStyle = tc.text;
+        ctx.lineWidth = 1;
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        for (let j = 0; j <= 4; j++) {
+          const y = padT + plotH - plotH * j / 4;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+          ctx.fillText(fmtMsAxis(maxY * j / 4), padL - 5, y + 3);
+        }
+        ctx.textAlign = "center";
+        for (let hh = 0; hh <= 24; hh += 3) {
+          ctx.fillText(String(hh), xAt(hh * HOUR), padT + plotH + 16);
+        }
+        ctx.fillText("Uhr (Tageszeit)", padL + plotW / 2, padT + plotH + 30);
+
+        days.forEach((d, idx) => {
+          const drawSet = (pts, color, dashed) => {
+            const pat = statsPattern(idx, d.isToday);
+            ctx.strokeStyle = color;
+            ctx.globalAlpha = pat.alpha;
+            ctx.lineWidth = pat.width;
+            ctx.setLineDash(dashed ? pat.dash : []);
+            ctx.beginPath();
+            pts.forEach(p => {
+              ctx.moveTo(xAt(p.ms), yAt(p.v));
+              ctx.lineTo(xAt(p.endMs), yAt(p.v));
+            });
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+          };
+          drawSet(d.wPts, tc.right, true);
+          drawSet(d.nPts, tc.left, false);
+        });
+        statsLegend(ctx, days, padL, plotW, rect.height, tc);
+        statsNoData(ctx, days, tc, padL, plotW, padT, plotH);
+      }	  
 
       // ---- Klassische Metriken (unverändert aus v32) ----
 
@@ -3847,8 +4053,14 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
 
       function drawStatsChart(now) {
         const metric = $("statsMetric").value;
-        if (metric === "tagevergleich")   { drawMirrorCumul(now); return; }
-        if (metric === "abstandsverlauf") { drawMirrorGaps(now); return; }
+        if (metric === "tagevergleich") {
+          if (statsOverlay) drawOverlayCumul(now); else drawMirrorCumul(now);
+          return;
+        }
+        if (metric === "abstandsverlauf") {
+          if (statsOverlay) drawOverlayGaps(now); else drawMirrorGaps(now);
+          return;
+        }
         drawClassicChart(now);
       }
 
@@ -3884,6 +4096,13 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       $("statsSide").addEventListener("change", () => drawStatsChart(Date.now()));
       $("statsRange").addEventListener("change", () => drawStatsChart(Date.now()));
       $("statsCumul").addEventListener("change", () => drawStatsChart(Date.now()));
+      $("statsOverlay").checked = statsOverlay;
+      $("statsOverlay").addEventListener("change", () => {
+        statsOverlay = $("statsOverlay").checked;
+        saveStatsOverlay();
+        drawStatsChart(Date.now());
+      });	  
+	  
       $("statsDay").addEventListener("change", () => {
         const v = $("statsDay").value;
         if (v) $("statsAddDay").focus();
@@ -4042,6 +4261,7 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             applyViewState(session);
             scheduleSave();
             renderFeed(Date.now());
+            renderEvents();          // NEU: Liste der geöffneten Reihe
           });
         });
 
@@ -4121,6 +4341,9 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
         applyViewState(activeSeries());
         scheduleSave();
         renderFeed(Date.now());
+        listLimits.events = 100;		
+        renderEvents();          // NEU: Wickeln/Notiz-Liste der neuen Auswahl zeichnen
+      }
       }
 
       /* ============ Zeitraum, Zoom, Navigation ============ */
@@ -4315,6 +4538,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             voiceUrlCache.forEach(url => { try { URL.revokeObjectURL(url); } catch {} });
             voiceUrlCache.clear();			
             renderFeed(Date.now());
+			listLimits.events = 100;			
+            renderEvents();          // NEU: importierte Wickeln/Notiz-Einträge anzeigen
             window.scrollTo({ top: 0, behavior: "smooth" });
             alert("Sicherung erfolgreich importiert.");
           } catch (error) {
