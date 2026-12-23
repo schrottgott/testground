@@ -3638,6 +3638,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       }	  
 	  
       // ---- Überlagerte Darstellung: alle Tageskurven in einem Achsenfeld ----
+      // ---- Überlagerte Darstellung: alle Tageskurven in einem Achsenfeld ----
+      // Links und Rechts getrennt in den Seitenfarben (nicht addiert)
       function drawOverlayCumul(now) {
         const setup = statsCanvas();
         if (!setup) return;
@@ -3664,9 +3666,9 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
           const cap = d.isToday ? now : null;
           d.lPts = cumulCurveFor(session, d.start, d.end, "left", cap);
           d.rPts = cumulCurveFor(session, d.start, d.end, "right", cap);
-          // Überlagerung: kumulierte Gesamtstillzeit = Links + Rechts
-          d.totalPts = mergeCurves(d.lPts, d.rPts);
-          maxY = Math.max(maxY, ...d.totalPts.map(p => p.cum));
+          maxY = Math.max(maxY,
+            ...d.lPts.map(p => p.cum),
+            ...d.rPts.map(p => p.cum));
         }
 
         const xAt = ms => padL + (ms / dayMs) * plotW;
@@ -3690,23 +3692,41 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
 
         days.forEach((d, idx) => {
           const pat = statsPattern(idx, d.isToday);
-          ctx.globalAlpha = pat.alpha;
-          ctx.lineWidth = pat.width;
-          ctx.setLineDash(pat.dash);
-          ctx.lineJoin = "round";
-          ctx.strokeStyle = tc.left;
-          ctx.beginPath();
-          d.totalPts.forEach((p, k) => {
-            const x = xAt(p.ms), y = yAt(p.cum);
-            if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-          });
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.globalAlpha = 1;
+          const drawCurve = (pts, color) => {
+            ctx.globalAlpha = pat.alpha;
+            ctx.lineWidth = pat.width;
+            ctx.setLineDash(pat.dash);
+            ctx.strokeStyle = color;
+            ctx.lineJoin = "round";
+            ctx.beginPath();
+            pts.forEach((p, k) => {
+              const x = xAt(p.ms), y = yAt(p.cum);
+              if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+          };
+          drawCurve(d.lPts, tc.left);
+          drawCurve(d.rPts, tc.right);
         });
+
+        // Seitenlegende
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        const lx = padL + 2, ly = padT + 12;
+        ctx.fillStyle = tc.left;
+        ctx.fillRect(lx, ly - 6, 12, 3);
+        ctx.fillStyle = tc.text;
+        ctx.fillText("Links", lx + 16, ly);
+        ctx.fillStyle = tc.right;
+        ctx.fillRect(lx + 56, ly - 6, 12, 3);
+        ctx.fillStyle = tc.text;
+        ctx.fillText("Rechts", lx + 72, ly);
+
         statsLegend(ctx, days, padL, plotW, rect.height, tc);
         statsNoData(ctx, days, tc, padL, plotW, padT, plotH);
-      }	  
+      }  
 
       // ---- Abstände (Start-zu-Start) als Treppenkurven ----
       function gapStepsFor(times, dayStart, capTs) {
@@ -3846,6 +3866,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
       }
 	  
       // ---- Überlagert: Abstände (Stillen/Wickeln) in einem Achsenfeld ----
+      // ---- Überlagert: Abstände (Stillen/Wickeln) in einem Achsenfeld ----
+      // Stillabstände (Links-Farbe) und Wickelabstände (Rechts-Farbe) getrennt
       function drawOverlayGaps(now) {
         const setup = statsCanvas();
         if (!setup) return;
@@ -3912,14 +3934,34 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             });
             ctx.stroke();
             ctx.setLineDash([]);
+            ctx.fillStyle = color;
+            pts.forEach(p => {
+              ctx.beginPath();
+              ctx.arc(xAt(p.ms), yAt(p.v), 2.2, 0, Math.PI * 2);
+              ctx.fill();
+            });
             ctx.globalAlpha = 1;
           };
-          drawSet(d.wPts, tc.right, true);
-          drawSet(d.nPts, tc.left, false);
+          drawSet(d.nPts, tc.left, false);   // Stillabstände
+          drawSet(d.wPts, tc.right, true);   // Wickelabstände
         });
+
+        // Seitenlegende
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        const lx = padL + 2, ly = padT + 12;
+        ctx.fillStyle = tc.left;
+        ctx.fillRect(lx, ly - 6, 12, 3);
+        ctx.fillStyle = tc.text;
+        ctx.fillText("Stillabstände", lx + 16, ly);
+        ctx.fillStyle = tc.right;
+        ctx.fillRect(lx + 96, ly - 6, 12, 3);
+        ctx.fillStyle = tc.text;
+        ctx.fillText("Wickelabstände", lx + 112, ly);
+
         statsLegend(ctx, days, padL, plotW, rect.height, tc);
         statsNoData(ctx, days, tc, padL, plotW, padT, plotH);
-      }	  
+      } 
 
       // ---- Klassische Metriken (unverändert aus v32) ----
 
