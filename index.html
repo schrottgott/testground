@@ -4525,7 +4525,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             }
             if (!confirm(
               "Die Sicherung (Stand " + (data.exportedAt || "unbekannt") + ") importieren? " +
-              "Die aktuellen Daten in diesem Browser werden dabei ersetzt."
+              "Die Reihen aus der Sicherung werden zu deinen vorhandenen hinzugefügt – " +
+              "bestehende Reihen bleiben erhalten."
             )) return;
 
             if (data.currentSide === "left" || data.currentSide === "right") {
@@ -4545,8 +4546,26 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
             loadReminder(data.reminder);
 
             const norm = normalizeSessions(data.series, data.currentId);
-            series = norm.sessions;
-            currentId = norm.current;
+
+            // Bestehende Reihen behalten, importierte nur HINZUFÜGEN
+            const existingIds = new Set(series.map(s => s.id));
+            // Dublettenschutz: identische Reihe schon vorhanden? (Start + Einträge)
+            const sameAsExisting = s => series.some(o =>
+              o.startedAt === s.startedAt &&
+              entries(o).length === entries(s).length &&
+              entries(o).every((e, i) => e.start === entries(s)[i].start));
+
+            const added = [];
+            for (const s of norm.sessions) {
+              if (sameAsExisting(s)) continue;        // Dublette überspringen
+              if (existingIds.has(s.id)) {
+                s.id = makeId();                      // ID-Kollision vermeiden
+              }
+              existingIds.add(s.id);
+              added.push(s);
+            }
+            series = series.concat(added);
+            // currentId bleibt die bisherige aktive Reihe
 			
             // v34: Sprachnachrichten aus der Sicherung zurück in die IndexedDB
             if (data.audios && typeof data.audios === "object") {
@@ -4582,7 +4601,8 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
 			listLimits.events = 100;			
             renderEvents();          // NEU: importierte Wickeln/Notiz-Einträge anzeigen
             window.scrollTo({ top: 0, behavior: "smooth" });
-            alert("Sicherung erfolgreich importiert.");
+            alert("Sicherung erfolgreich importiert – " + added.length +
+                  " Reihe(n) hinzugefügt. Vorhandene Reihen bleiben erhalten.");
           } catch (error) {
             alert("Der Import ist fehlgeschlagen: " + error.message);
           }
