@@ -648,6 +648,27 @@
     .attach-preview { font-size:.8rem; color:var(--muted); margin-top:4px; }
     .voice-attach { width:100%; max-width:320px; height:40px; margin-top:6px; display:block; }
 	
+    /* v35: Schaltflächen in Listen untereinander (wie überall sonst) */
+    .row-buttons {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+    .row-buttons button {
+      width: 100%;
+    }	
+	
+    /* Statistik: Auswahlfeld darf umbrechen (lange Labels) */
+    #statsMetric {
+      white-space: normal;
+      height: auto;
+      min-height: 42px;
+      line-height: 1.25;
+      max-width: 100%;
+      flex: 1 1 100%;
+    }	
+	
   </style>
   
   <script>
@@ -4095,6 +4116,18 @@ Statistik neu: Spiegel-Diagramme & Tag-Vergleich · html
 
       function drawStatsChart(now) {
         const metric = $("statsMetric").value;
+        const isDayCompare = metric === "tagevergleich" || metric === "abstandsverlauf";
+
+        // Zeitraum und "kumulativ" nur für die klassischen Metriken
+        $("statsRange").hidden = isDayCompare;
+        $("statsCumul").parentElement.hidden = isDayCompare;
+        $("statsSide").disabled = false;
+
+        // "überlagert" nur bei den Spiegel-Diagrammen
+        const overlayLabel = $("statsOverlay").parentElement;
+        overlayLabel.hidden = !isDayCompare;
+        $("statsOverlay").disabled = !isDayCompare;
+
         if (metric === "tagevergleich") {
           if (statsOverlay) drawOverlayCumul(now); else drawMirrorCumul(now);
           return;
